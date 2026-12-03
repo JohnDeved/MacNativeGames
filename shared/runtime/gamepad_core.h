@@ -34,6 +34,9 @@ static inline void gamepad_game_pad_input(GCController *controller, uint64_t phy
 static inline void gamepad_game_hid_input(uint64_t buttons, const float axes[4]) { (void)buttons; (void)axes; }
 static inline void gamepad_game_dsu_input(int active) { (void)active; }
 #endif
+#ifndef GAMEPAD_GAME_TOUCHPAD   /* the touchpad click (DualSense, DualShock 4) while it drives no Switch button */
+static inline void gamepad_game_touchpad(void) {}
+#endif
 #ifndef GAMEPAD_GAME_POINTING   /* 1 while the mouse points (mouse_look_point) instead of turning the camera */
 static inline int gamepad_game_mouse_points(void) { return 0; }
 #endif

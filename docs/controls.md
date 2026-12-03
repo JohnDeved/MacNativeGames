@@ -162,6 +162,24 @@ opens no public listener and sends registration only to the configured server.
 This support is macOS-only; iPhone/iPad keep their existing input paths. Protocol
 and receiver checks: `python -m unittest discover -s tests -p test_dsu.py -v`.
 
+## Free camera (Tears of the Kingdom 1.4.3, Mac)
+
+Key **0** -- or the touchpad click on a DualSense or DualShock 4 -- detaches the camera from Link; press it again, or Plus (Esc on the keyboard, Options on a PlayStation controller), to come back. While it is on, the game sees a controller at rest (Link stands still) and your keys, mouse and controller fly the camera through your own layout:
+
+| Switch button (default keys / PlayStation) | Free camera |
+| --- | --- |
+| Left stick (W A S D) | fly forward / back along the view, sideways |
+| Right stick (mouse in mouse mode, arrow keys) | look around (slower when zoomed in) |
+| X or ZR (Space, right click / Triangle, R2) | rise |
+| L3 or ZL (Control, C, Q / L3, L2) | sink |
+| B held (Shift / Cross) | 5× faster |
+| R held (R / R1) | 5× slower |
+| D-pad up / down (3 / 5) | base speed ×1.5 / ÷1.5 |
+| D-pad left / right (2 / 4) | zoom out / in |
+| A (E, Return / Circle) | the game's field of view and base speed again |
+
+`freecam-key.txt` next to `controls.txt` names another key with a name from `keyboard.txt`'s list (`f6`, `grave`, `mouse4` ...); a key your layout gives to a game action does not toggle it. The touchpad toggles it only while it drives no Switch button and is not the settings button. The free camera starts where the game's camera is, does not collide with walls, and the world keeps streaming around Link, so far away from him the scenery is coarser (the render distance and model detail rows help). The HUD stays; the game's own HUD mode "Pro" hides most of it. `TOTK_FREECAM=0` leaves it out. It uses the game's look-at camera update, the same place as the benchmark camera of survey sessions, which takes precedence there.
+
 ## Screenshots
 
 The controller's capture button saves a picture of the game's own frame: the square button below the D-pad on a Nintendo controller (read from the controller's HID reports; the Home button stays macOS's own), and macOS's Share button on a DualSense, a DualShock 4 or an Xbox controller. One press, one picture. The keyboard's **P** does the same, and so does holding a DualSense or DualShock 4's **touchpad** for 3 seconds (one picture per hold; the touchpad keeps anything else you gave it). Both are the **Key bindings** page's last row, *Screenshot*: change the keys like any action, and pick another controller button for the 3-second hold, or none (kept in `controller-screenshot.txt` next to `controls.txt`: a button's `controls.txt` name or `none`; the touchpad without the file). The **Screenshots** page of the settings panel has a **Take screenshot** button too (A on a controller), which saves the game picture without the panel, which stays open. macOS keeps a Share button for its own screenshot gesture until a game asks otherwise; the game asks, so the button reaches it -- but a shortcut you bound to the button yourself (System Settings › Game Center) keeps it, and then the button takes no picture. The picture is the game's own frame, at the game's render resolution and without the letterbox bars: the boot screen's text, the FPS box and the settings panel are not in it.

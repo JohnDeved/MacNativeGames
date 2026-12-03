@@ -158,6 +158,12 @@ void runtime_memory_probe(void);
 
 void runtime_input_key(unsigned code,int down);   /* a window key: the player's layout (runtime/keyboard_map.h) */
 void runtime_input_mouse(int button,int down);    /* runtime/gamepad.m, mouse mode: a mouse button through the same layout */
+/* The free camera (TOTK 1.4.3 on the Mac: runtime/freecam.h; elsewhere runtime/input.c's weak defaults do nothing):
+   on while it has the controller; toggled by its key (runtime/input.c) and the touchpad click (runtime/gamepad.m); fed
+   the controller as the game would have read it (runtime/input.c pad_states). */
+int runtime_freecam_on(void);
+void runtime_freecam_toggle(void);
+void runtime_freecam_input(int32_t lx,int32_t ly,int32_t rx,int32_t ry,uint64_t buttons);
 void runtime_keyboard_capture(int on);   /* iOS only (runtime/gamepad.m, TARGET_OS_IPHONE): a UIKit text field takes the hardware keyboard; it must not also drive the game */
 void runtime_input_clear(void);
 void runtime_input_clear_window(void);   /* focus loss: release window keys/mouse, keep physical controller input */

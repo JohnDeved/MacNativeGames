@@ -124,6 +124,9 @@ static void refresh_gamepads(void) {
     if (atomic_load(&settingsButton) >= 0) suppressed |= trigger;   /* a picked button is the panel's only */
     int moving = next.lx || next.ly;
     physicalPrev = physical;
+    /* The touchpad click (DualSense, DualShock 4) goes to the game's hook (gamepad_game.h; Tears of the Kingdom's free
+       camera) while it drives no Switch button and is not the settings button. */
+    if ((edges & (1ULL << 16)) && !controllerMap[16] && atomic_load(&settingsButton) != 16 && !textCapture) gamepad_game_touchpad();
     for (int i = 0; i < CONTROLLER_BUTTONS; i++) {
         uint64_t bit = 1ULL << i;
         int kind = controller_mode_kind(controllerModes[i]);

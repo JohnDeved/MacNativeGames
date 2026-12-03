@@ -1482,6 +1482,7 @@ static void vr_headlook_install(Module *m){
     camera_distance_load();
     fprintf(stderr,"[vr] head look: camera hook at main+%#llx, all native views at main+%#llx, branches +%#llx (TOTK_VR_HEADLOOK=0 turns it off)\n",(unsigned long long)site,(unsigned long long)callee,(unsigned long long)v1);
 }
+#include "freecam.h"   /* the free camera (Mac): key 0 / the touchpad click; the gameplay camera from g_vr_cam above */
 #endif
 static void patch_output_res(Module *m);
 static void patch_render_res(Module *m);
@@ -1516,6 +1517,9 @@ void runtime_game_patches(Module *m) {
     if (!getenv("TOTK_EXPORT_IOS")) vr_headlook_install(m);
 #endif
     patch_bench_cam(m);
+#if !TARGET_OS_IPHONE
+    if (!getenv("TOTK_EXPORT_IOS")) freecam_install(m);   /* after the benchmark camera, which takes the same site in survey sessions */
+#endif
     patch_lod_distance(m);
     patch_far_distance(m);
     patch_fov(m);   /* after aspect_install: Vert+ may hold the same load */

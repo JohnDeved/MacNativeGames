@@ -115,6 +115,32 @@ static void vr_dstereo_key(void){
  fprintf(stderr,"[totk-input] U: VR stereo by %s\n",depth?"depth reprojection (one render)":"rendering each eye (two renders)");
 #endif
 }
+/* The free camera (runtime/freecam.h, TOTK 1.4.3 on the Mac; these defaults elsewhere). Its key: 0 (Mac key code 29), or
+   the input freecam-key.txt names (a name from keyboard.txt's list: "f6", "grave", "mouse4" ...). An input the player's
+   layout gives to a game action does not toggle it. */
+__attribute__((weak)) int runtime_freecam_on(void){return 0;}
+__attribute__((weak)) void runtime_freecam_toggle(void){}
+__attribute__((weak)) void runtime_freecam_input(int32_t lx,int32_t ly,int32_t rx,int32_t ry,uint64_t buttons){(void)lx;(void)ly;(void)rx;(void)ry;(void)buttons;}
+enum { FREECAM_KEY_DEFAULT = 29 };
+static int freecamKey=-1;
+static int freecam_key_locked(void){
+ if(freecamKey>=0)return freecamKey;freecamKey=FREECAM_KEY_DEFAULT;
+ char word[64];if(!runtime_setting_word("freecam-key.txt",word,sizeof word))return freecamKey;
+ int input=keymap_input_parse(word,strlen(word));
+ if(input<0||!keymap_bindable(input))fprintf(stderr,"[totk-input] freecam-key.txt: \"%s\" is no key name of keyboard.txt; the free camera keeps key 0\n",word);
+ else{freecamKey=input;fprintf(stderr,"[totk-input] free camera key: %s (freecam-key.txt)\n",word);}
+ return freecamKey;
+}
+/* inputLock held: input pressed now toggles the free camera. */
+static int freecam_press_locked(int input){
+ if(input!=freecam_key_locked())return 0;
+ keymap_load_locked();int slot,action=keymap_action_of(&keyMap,input,&slot);
+ if(action>=0){static int told;if(!told++)fprintf(stderr,"[totk-input] the free camera's key drives %s in the keyboard layout; it does not toggle the free camera\n",keymap_action_name(action));return 0;}
+ return 1;
+}
+/* The buttons still held when the free camera let go stay away from the game until they are released (Plus leaves the
+   free camera and must not open the game's menu; Space held to rise must not jump). inputLock. */
+static int freecamWas;static uint64_t freecamMask;
 /* The screenshot action (keyboard_map.h KEYMAP_SCREENSHOT, P by default; user 2026-11-11): a press of one of its inputs takes
    the capture button's picture (gamepad.m runtime_capture_press -> screenshot.h). Its inputs drive nothing in the game
    (keymap_apply). With VR on, P and O keep their VR use above and take no picture. */
@@ -124,27 +150,30 @@ static void screenshot_input(int input){
  const char *name=keymap_input_name(input);fprintf(stderr,"[totk-input] screenshot: %s\n",name?name:"?");
  if(runtime_capture_press)runtime_capture_press();
 }
-void runtime_input_key_synthetic(unsigned code,int down){if(code>=128)return;pthread_mutex_lock(&inputLock);int press=down&&!keys[code];if(down&&!keys[code])pending|=button(code);keys[code]=(unsigned char)!!down;held_buttons_locked();pthread_mutex_unlock(&inputLock);
+void runtime_input_key_synthetic(unsigned code,int down){if(code>=128)return;pthread_mutex_lock(&inputLock);int press=down&&!keys[code];if(down&&!keys[code])pending|=button(code);keys[code]=(unsigned char)!!down;held_buttons_locked();int fcam=press&&freecam_press_locked((int)code);pthread_mutex_unlock(&inputLock);
  if(press&&code==KEY_SETTINGS)runtime_settings_toggle();
  if(press&&code==KEY_VR_VIEW)vr_view_key();
- if(press&&code==KEY_VR_RECENTER)vr_recenter_key();}
+ if(press&&code==KEY_VR_RECENTER)vr_recenter_key();
+ if(fcam)runtime_freecam_toggle();}
 void runtime_input_key(unsigned code,int down){
  if(code>=128||ignore_user())return;if(down)user_input("keyboard");
  if(down&&runtime_prompt_note_input)runtime_prompt_note_input(PROMPT_KEYBOARD);
- pthread_mutex_lock(&inputLock);int press=down&&!held[code];held[code]=(unsigned char)!!down;held_changed_locked();int shot=press&&screenshot_input_locked((int)code),stereo_key=press&&code==KEY_VR_DSTEREO&&keymap_action_of(&keyMap,(int)code,NULL)<0;pthread_mutex_unlock(&inputLock);
+ pthread_mutex_lock(&inputLock);int press=down&&!held[code];held[code]=(unsigned char)!!down;held_changed_locked();int shot=press&&screenshot_input_locked((int)code),stereo_key=press&&code==KEY_VR_DSTEREO&&keymap_action_of(&keyMap,(int)code,NULL)<0,fcam=press&&freecam_press_locked((int)code);pthread_mutex_unlock(&inputLock);
  if(press&&code==KEY_SETTINGS)runtime_settings_toggle();
  if(press&&code==KEY_VR_VIEW)vr_view_key();
  if(press&&code==KEY_VR_RECENTER)vr_recenter_key();
  if(stereo_key)vr_dstereo_key();
  if(shot)screenshot_input((int)code);
+ if(fcam)runtime_freecam_toggle();
 }
 /* A mouse button in mouse mode (runtime/gamepad.m: 0 left, 1 right, 2 middle, 3 and 4 the side buttons). */
 void runtime_input_mouse(int button,int down){
  if(button<0||button>=KEYMAP_MOUSE_BUTTONS||ignore_user())return;if(down)user_input("mouse");
  if(down&&runtime_prompt_note_input)runtime_prompt_note_input(PROMPT_KEYBOARD);
- pthread_mutex_lock(&inputLock);int press=down&&!held[KEYMAP_MOUSE_FIRST+button];held[KEYMAP_MOUSE_FIRST+button]=(unsigned char)!!down;held_changed_locked();
- int shot=press&&screenshot_input_locked(KEYMAP_MOUSE_FIRST+button);pthread_mutex_unlock(&inputLock);
- if(shot)screenshot_input(KEYMAP_MOUSE_FIRST+button);
+ pthread_mutex_lock(&inputLock);int input=KEYMAP_MOUSE_FIRST+button,press=down&&!held[input];held[input]=(unsigned char)!!down;held_changed_locked();
+ int shot=press&&screenshot_input_locked(input),fcam=press&&freecam_press_locked(input);pthread_mutex_unlock(&inputLock);
+ if(shot)screenshot_input(input);
+ if(fcam)runtime_freecam_toggle();
 }
 void runtime_input_clear_window(void){pthread_mutex_lock(&inputLock);memset(keys,0,sizeof(keys));memset(held,0,sizeof held);heldOut=(KeyMapOutput){0};pending=0;held_buttons_locked();pthread_mutex_unlock(&inputLock);}
 void runtime_input_clear(void){runtime_input_clear_window();runtime_gamepad_clear();}
@@ -176,6 +205,9 @@ static int pad_states(NpadState *out,int max,const uint32_t *id,uint32_t want_st
  if(abs(pad.rx)>abs(state.rx))state.rx=pad.rx;if(abs(pad.ry)>abs(state.ry))state.ry=pad.ry;
  if(runtime_vr_stick_pitch_locked())state.ry=0;   /* zeldaVR: up / down is the headset's (game_patches_v143.c) */
  input_tape(&state.buttons,&state.lx,&state.ly,&state.rx,&state.ry);   /* TOTK_INPUT_RECORD / TOTK_INPUT_REPLAY (input_tape.h): the pad in use only, so a read of another id in the same frame neither adds a line of zeros to the recording nor takes the route in a replay */
+ /* The free camera has the controller: it gets what the game would have read, the game a controller at rest. */
+ if(runtime_freecam_on()){runtime_freecam_input(state.lx,state.ly,state.rx,state.ry,state.buttons);state.buttons=0;state.lx=state.ly=state.rx=state.ry=0;freecamWas=1;}
+ else{if(freecamWas){freecamWas=0;freecamMask=state.buttons;}freecamMask&=state.buttons;state.buttons&=~freecamMask;}
  }*out=state;pthread_mutex_unlock(&inputLock);return 1;}
 static int disconnected_states(NpadState *out,int max,const uint32_t *id){if(id)input_log("joy-con state",*id);if(max<=0)return 0;if(!out)runtime_fail("controller output pointer");pthread_mutex_lock(&inputLock);*out=(NpadState){.sampling=++sample};pthread_mutex_unlock(&inputLock);return 1;}
 static void hold_type(int type){if(type<0||type>1)runtime_fail("invalid joy hold type");holdType=type;(void)holdType;}
