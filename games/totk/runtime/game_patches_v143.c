@@ -562,6 +562,59 @@ static void patch_dof(Module *m){
     fprintf(stderr,"[totk] 1.4.3 depth of field %s (DOF requests at main+0x1ec606c / 0x1ec6180), stub +%#llx\n",dof_off?"off":"on",(unsigned long long)stub);
 #endif
 }
+/* No shield wear while surfing on a skateboard-like fuse (Mac, 2026-12-03; TOTK_CART_SURF=0 leaves it out). The player's
+   update adds the held shield's surf wear while it slides faster than 0.9 m/s: main+0x2b5050 loads the shield component's
+   ShieldSurfingDamageRatio (+0x6f4, the component's copy of ShieldParam +0x1ac, made at main+0xe30a7c) into s0 and feeds
+   it to the player's wear accumulator (+0x144c, main+0xabb6ec: += time step * ratio). The wear itself reaches the shield's
+   life component as a request (bit 1 of the request byte +0x18, main+0x300fa0): main+0x301958 loads the same ratio as the
+   hit's factor (bit 2, other wear, adds 1.0), and a factor above 0 takes durability (main+0x300fb8). Found with read and
+   write watchpoints while Link surfed in Eldin Canyon: a Mine-Cart Shield took 1 such hit in a 4.5 s surf, and still 2 with
+   only the accumulator zeroed (the requests also come from the surf's landings), so both loads are patched.
+   A fused shield (+0x50c) keeps its fuse's surf flags at +0x240: bit 8 is ShieldSurfingslipperinessUp (the friction code,
+   main+0x1bf55e0, gives it friction 0.1; bit 9, slipperinessDown, 2.0). The game gives that sub-type to the Zonai Cart,
+   Sled and Chaser, the mine carts (DgnObj_Train_*, FldObj_DeathMtArtifactTrain_*), ice blocks and frozen boards, chilled
+   foods and two shields. Each load branches to a veneer that keeps the ratio unless the shield is fused with bit 8 set,
+   when it is 0: nothing accumulates and a surf hit takes nothing. Guard damage and other wear are untouched. At the first
+   x8 is free (main+0x2b505c sets it again); at the second w8 holds the request byte, so x10 is kept on the stack. The flags
+   are not touched. The veneers follow the free camera's in the patch area tail. */
+enum { CART_SURF_VENEER = 528, CART_WEAR_VENEER = 560 };   /* after the free camera's veneer (freecam.h, +496..+528) */
+static void patch_cart_surf(Module *m){
+#if TARGET_OS_IPHONE
+    (void)m;
+#else
+    const char *e=getenv("TOTK_CART_SURF");
+    if(e&&!strcmp(e,"0")){fprintf(stderr,"[totk] 1.4.3 cart surfing: off (TOTK_CART_SURF=0)\n");return;}
+    const uint64_t site=0x2b5050,back=0x2b5054,site2=0x301958,back2=0x30195c,data=(m->file_size+0x3fff)&~0x3fffULL,
+                   v=((m->file_size+15)&~15ULL)+CART_SURF_VENEER,v2=((m->file_size+15)&~15ULL)+CART_WEAR_VENEER,
+                   top=(data-64)&~15ULL;   /* the VR veneers' */
+    uint32_t got,got2;memcpy(&got,m->base+site,4);memcpy(&got2,m->base+site2,4);
+    if(got!=0xbd46f400u||got2!=0xbd46f520u){fprintf(stderr,"[totk] 1.4.3 cart surfing: the surf wear code is not 1.4.3's (%08x %08x); off\n",got,got2);return;}
+    if(v<m->patch_off||v2+36>top){fprintf(stderr,"[totk] 1.4.3 cart surfing: no room in main's patch area tail; off\n");return;}
+    for(uint64_t i=v;i<v2+36;i++)if(m->base[i]){fprintf(stderr,"[totk] 1.4.3 cart surfing: patch area tail at +%#llx in use; off\n",(unsigned long long)i);return;}
+    const uint32_t words[7]={   /* the accumulator: x0 the shield component, x8 free */
+        0xbd46f400u,   /* ldr s0, [x0, #0x6f4]: the shield's surf wear ratio (the instruction replaced) */
+        0x39543008u,   /* ldrb w8, [x0, #0x50c]: fused? */
+        0x34000088u,   /* cbz w8, back */
+        0xb9424008u,   /* ldr w8, [x0, #0x240]: the fuse's surf flags */
+        0x36400048u,   /* tbz w8, #8, back: not slipperinessUp */
+        0x1e2703e0u,   /* fmov s0, wzr: no wear */
+        branch(v+24,back)};
+    const uint32_t words2[9]={   /* the surf hit's factor: x9 the shield component, w8 the request byte (live) */
+        0xbd46f520u,   /* ldr s0, [x9, #0x6f4] (the instruction replaced) */
+        0xf81f0fea,    /* str x10, [sp, #-16]! */
+        0x3954312au,   /* ldrb w10, [x9, #0x50c]: fused? */
+        0x3400008au,   /* cbz w10, restore */
+        0xb942412au,   /* ldr w10, [x9, #0x240]: the fuse's surf flags */
+        0x3640004au,   /* tbz w10, #8, restore */
+        0x1e2703e0u,   /* fmov s0, wzr: the hit takes nothing */
+        0xf84107eau,   /* restore: ldr x10, [sp], #16 */
+        branch(v2+32,back2)};
+    memcpy(m->base+v,words,sizeof words);memcpy(m->base+v2,words2,sizeof words2);
+    const uint32_t jump=branch(site,v),jump2=branch(site2,v2);memcpy(m->base+site,&jump,4);memcpy(m->base+site2,&jump2,4);
+    fprintf(stderr,"[totk] 1.4.3 cart surfing: no shield wear while surfing on a cart, sled, mine cart or ice fuse (main+%#llx and +%#llx, veneers +%#llx; TOTK_CART_SURF=0 turns it off)\n",
+            (unsigned long long)site,(unsigned long long)site2,(unsigned long long)v);
+#endif
+}
 #if !TARGET_OS_IPHONE
 void runtime_dof_set(int on){dof_off=!on;if(dof_flag)atomic_store(dof_flag,(uint32_t)dof_off);fprintf(stderr,"[totk] depth of field %s\n",on?"on":"off");}
 int runtime_dof_on(void){return !dof_off;}
@@ -1519,6 +1572,7 @@ void runtime_game_patches(Module *m) {
     patch_bench_cam(m);
 #if !TARGET_OS_IPHONE
     if (!getenv("TOTK_EXPORT_IOS")) freecam_install(m);   /* after the benchmark camera, which takes the same site in survey sessions */
+    if (!getenv("TOTK_EXPORT_IOS")) patch_cart_surf(m);   /* its veneer follows the free camera's */
 #endif
     patch_lod_distance(m);
     patch_far_distance(m);
