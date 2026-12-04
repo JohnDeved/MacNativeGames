@@ -178,7 +178,7 @@ Key **0** -- or the touchpad click on a DualSense or DualShock 4 -- detaches the
 | D-pad left / right (2 / 4) | zoom out / in |
 | A (E, Return / Circle) | the game's field of view and base speed again |
 
-`freecam-key.txt` next to `controls.txt` names another key with a name from `keyboard.txt`'s list (`f6`, `grave`, `mouse4` ...); a key your layout gives to a game action does not toggle it. The touchpad toggles it only while it drives no Switch button and is not the settings button. The free camera starts where the game's camera is, does not collide with walls, and the world keeps streaming around Link, so far away from him the scenery is coarser (the render distance and model detail rows help). The HUD stays; the game's own HUD mode "Pro" hides most of it. `TOTK_FREECAM=0` leaves it out. It uses the game's look-at camera update, the same place as the benchmark camera of survey sessions, which takes precedence there.
+`freecam-key.txt` next to `controls.txt` names another key with a name from `keyboard.txt`'s list (`f6`, `grave`, `mouse4` ...); a key your layout gives to a game action does not toggle it. The touchpad toggles it only while it drives no Switch button and is not the settings button. The free camera starts where the game's camera is and does not collide with walls. The minimap follows it while it flies (`TOTK_FREECAM_MAP=0` keeps the minimap on Link). The world keeps streaming around Link, so far away from him the scenery is coarser and objects are not loaded (the render distance and model detail rows help). The HUD stays; the game's own HUD mode "Pro" hides most of it. `TOTK_FREECAM=0` leaves it out. It uses the game's look-at camera update, the same place as the benchmark camera of survey sessions, which takes precedence there.
 
 ## Shield surfing on a cart (Tears of the Kingdom 1.4.3, Mac)
 
@@ -186,14 +186,14 @@ A shield fused with something the game itself treats as slippery for shield surf
 
 ## Every Korok on the map (Tears of the Kingdom 1.4.3, Mac)
 
-The map shows every hidden Korok and every Korok pair you carry to a friend, not only the ones you found; zoomed in, as the game's own Korok icons. With the layout mod below, the found ones carry the check mark a cleared cave has, so the plain icons are the ones still missing:
+The map shows every hidden Korok and every Korok pair you carry to a friend, not only the ones you found; zoomed in, as the game's own Korok icons. The minimap shows the ones within its circle too. With the layout mod below, the found ones carry the check mark a cleared cave has, so the plain icons are the ones still missing:
 
 ```sh
 python3.14 games/totk/scripts/make_korok_map_icons.py "$HOME/Library/Application Support/MacNativeGames/TOTK/mods/v143" \
   --app "/Applications/Tears of the Kingdom.app"
 ```
 
-It edits the Korok icon in the mod folder's own copy of the common layout archive (or the game's), from your own game files, and writes the manifest again; other mods in the folder stay as they are. Without it every Korok shows the plain icon. `TOTK_KOROK_MAP=0` turns the map change off.
+It edits the Korok icon in the mod folder's own copy of the common layout archive (or the game's), from your own game files, and writes the manifest again; other mods in the folder stay as they are. Without it every Korok shows the plain icon. `TOTK_KOROK_MAP=0` turns the map change off, `TOTK_KOROK_MINIMAP=0` only the minimap's.
 
 ## Screenshots
 

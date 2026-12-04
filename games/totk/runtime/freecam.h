@@ -44,6 +44,9 @@ enum { FC_A = 1 << 0, FC_B = 1 << 1, FC_X = 1 << 2, FC_LSTICK = 1 << 4, FC_R = 1
 /* Read by totk_freecam_hook: the veneer's return (its ldp x16, x17) and whether the camera needs the C side at all. */
 uint64_t g_freecam_back = 0;
 uint32_t g_freecam_engaged = 0;
+/* Read by the map veneer (freecam_map_install): 1 while the free camera flies, and where its eye is (world x, y, z). */
+uint32_t g_freecam_flying = 0;
+float g_freecam_where[3];
 static int freecam_installed;
 static _Atomic int freecam_want;
 /* The controller as the game would have read it, while the free camera has it (pad_states, the game's input read). */
@@ -100,6 +103,7 @@ static void freecam_camera_locked(uint64_t controller, uint64_t camera, uint8_t 
     if (!atomic_load(&freecam_want)) {
         if (fc.active) {
             fc.active = 0; fc.restoring = 1; fc.restore_until = now + 500000000ull;
+            __atomic_store_n(&g_freecam_flying, 0, __ATOMIC_SEQ_CST);   /* the map follows Link again */
             fprintf(stderr, "[freecam] off\n");
         }
         /* The game's field of view back where it still holds the free camera's (a controller that does not set it every
@@ -183,6 +187,8 @@ static void freecam_camera_locked(uint64_t controller, uint64_t camera, uint8_t 
     const float fv[6] = {(float)dv[0], (float)dv[1], (float)dv[2], (float)dv[3], (float)dv[4], (float)dv[5]}, up[3] = {0, 1, 0};
     memcpy(cam + 0x60, dv, sizeof dv); memcpy(cam + 0x38, fv, sizeof fv); memcpy(cam + 0x50, up, sizeof up);
     memcpy(fovp, &fc.fov, 4); fc.written_fov = fc.fov;
+    for (int i = 0; i < 3; i++) __atomic_store_n((uint32_t *)&g_freecam_where[i], ({ float v = (float)fc.pos[i]; uint32_t u; memcpy(&u, &v, 4); u; }), __ATOMIC_RELAXED);
+    __atomic_store_n(&g_freecam_flying, 1, __ATOMIC_RELEASE);
 }
 
 extern void totk_freecam_hook(void);
@@ -229,6 +235,43 @@ static void freecam_install(Module *m) {
     const uint32_t jump = branch(site, v); memcpy(m->base + site, &jump, 4);
     freecam_installed = 1;
     fprintf(stderr, "[freecam] ready: camera hook at main+%#llx, veneer +%#llx (key 0 or the touchpad click; TOTK_FREECAM=0 turns it off)\n",
+            (unsigned long long)site, (unsigned long long)v);
+}
+
+/* The minimap follows the free camera (TOTK_FREECAM_MAP=0 leaves it on Link). main+0x91a954 is where the map asks where the
+   player is (out: x0, a world x, y, z): the minimap's HUD (main+0x919e98) centres on its x and -z every frame, the minimap's
+   icons are kept within its circle around that point, and the map screen opens there. A veneer at its entry answers with
+   the free camera's eye while it flies (g_freecam_flying, g_freecam_where; written by the camera hook each frame) and else
+   runs the function as it is. Found 2026-12-05 with a store watchpoint on the minimap's centre (the map's +0x1008 points
+   at it; written at main+0x919eb4 from that call). */
+enum { FREECAM_MAP_VENEER = 704 };   /* after the Korok map's veneers (+608..+704) */
+static void freecam_map_install(Module *m) {
+    const char *e = getenv("TOTK_FREECAM_MAP");
+    if (!freecam_installed) return;
+    if (e && !strcmp(e, "0")) { fprintf(stderr, "[freecam] the minimap stays on Link (TOTK_FREECAM_MAP=0)\n"); return; }
+    const uint64_t site = 0x91a954, back = 0x91a958, data = (m->file_size + 0x3fff) & ~0x3fffULL,
+                   v = ((m->file_size + 15) & ~15ULL) + FREECAM_MAP_VENEER, top = (data - 64) & ~15ULL;
+    uint32_t got; memcpy(&got, m->base + site, 4);
+    if (got != 0x6db82beb) { fprintf(stderr, "[freecam] the minimap stays on Link: main+%#llx is %08x, not 1.4.3's\n", (unsigned long long)site, got); return; }
+    if (v < m->patch_off || v + 72 > top) { fprintf(stderr, "[freecam] the minimap stays on Link: no room in main's patch area tail\n"); return; }
+    for (unsigned i = 0; i < 72; i++) if (m->base[v + i]) { fprintf(stderr, "[freecam] the minimap stays on Link: patch area tail at +%#llx in use\n", (unsigned long long)v); return; }
+    uint32_t w[18] = {
+        0x58000000u | (14u << 5) | 16,   /* ldr x16, flying (word 14) */
+        0xb9400211u,                     /* ldr w17, [x16] */
+        0x34000000u | (9u << 5) | 17,    /* cbz w17, the function (word 11) */
+        0x58000000u | (13u << 5) | 16,   /* ldr x16, where (word 16) */
+        0xb9400211u, 0xb9000011u,        /* ldr w17, [x16]; str w17, [x0]: x */
+        0xb9400611u, 0xb9000411u,        /* y */
+        0xb9400a11u, 0xb9000811u,        /* z */
+        0xd65f03c0u,                     /* ret */
+        0x6db82beb,                      /* the function: stp d11, d10, [sp, #-0x80]! (replaced) */
+        branch(v + 48, back), 0,         /* b on; pad */
+        0, 0, 0, 0};                     /* the two addresses */
+    const uint64_t flying = (uint64_t)(uintptr_t)&g_freecam_flying, where = (uint64_t)(uintptr_t)g_freecam_where;
+    memcpy(&w[14], &flying, 8); memcpy(&w[16], &where, 8);
+    memcpy(m->base + v, w, sizeof w);
+    const uint32_t jump = branch(site, v); memcpy(m->base + site, &jump, 4);
+    fprintf(stderr, "[freecam] the minimap follows the free camera (main+%#llx, veneer +%#llx; TOTK_FREECAM_MAP=0 keeps it on Link)\n",
             (unsigned long long)site, (unsigned long long)v);
 }
 #endif

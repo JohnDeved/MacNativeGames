@@ -630,7 +630,7 @@ static void patch_cart_surf(Module *m){
    first and last keys outside them, so without the layout mod -1 draws one Korok and 2 the pair, exactly as the game;
    scripts/make_korok_map_icons.py adds the cave icon's check mark at -1 and 2. A failed flag lookup still hides the
    entry. Checked in a test session: missing Koroks in the plain icon, found ones with the check mark. */
-enum { KOROK_MAP_VENEER = 608 };   /* after the cart surfing veneers (+528..+596): 4 + 4 + 3 + 3 words, 16-byte aligned */
+enum { KOROK_MAP_VENEER = 608 };   /* after the cart surfing veneers (+528..+596): 4 + 4 + 3 + 3 + 5 words, 16-byte aligned */
 static void patch_korok_map(Module *m){
 #if TARGET_OS_IPHONE
     (void)m;
@@ -647,8 +647,8 @@ static void patch_korok_map(Module *m){
         if(got!=want[i]){fprintf(stderr,"[totk] 1.4.3 Korok map: main+%#llx is %08x, not 1.4.3's; off\n",(unsigned long long)site[i],got);return;}}
     for(int i=0;i<2;i++){uint32_t got;memcpy(&got,m->base+conv[i],4);
         if(got!=0x7e21d800u){fprintf(stderr,"[totk] 1.4.3 Korok map: main+%#llx is %08x, not ucvtf s0, s0; off\n",(unsigned long long)conv[i],got);return;}}
-    if(base<m->patch_off||base+64>top){fprintf(stderr,"[totk] 1.4.3 Korok map: no room in main's patch area tail; off\n");return;}
-    for(uint64_t i=base;i<base+64;i++)if(m->base[i]){fprintf(stderr,"[totk] 1.4.3 Korok map: patch area tail at +%#llx in use; off\n",(unsigned long long)i);return;}
+    if(base<m->patch_off||base+96>top){fprintf(stderr,"[totk] 1.4.3 Korok map: no room in main's patch area tail; off\n");return;}
+    for(uint64_t i=base;i<base+96;i++)if(m->base[i]){fprintf(stderr,"[totk] 1.4.3 Korok map: patch area tail at +%#llx in use; off\n",(unsigned long long)i);return;}
     const uint32_t seed[4]={   /* w8: the seed's bool flag; x20 the entry */
         0x7100011fu,   /* cmp w8, #0 */
         0x5a9f03e8u,   /* csetm w8, ne: found -1, missing 0 */
@@ -668,6 +668,28 @@ static void patch_korok_map(Module *m){
     for(int i=0;i<2;i++)memcpy(m->base+conv[i],&nop,4);
     fprintf(stderr,"[totk] 1.4.3 Korok map: every Korok on the map, found ones at frame -1 / 2 of their Type animation "
             "(main+0x20fc7fc, +0x20fc858, +0x734670, +0x91cfd0; veneers +%#llx; TOTK_KOROK_MAP=0 turns it off)\n",(unsigned long long)base);
+    /* The minimap too (TOTK_KOROK_MINIMAP=0 leaves it out). A map's icon kinds are a mask at map +0x1028 (bit 24: the
+       Korok loop, main+0x7338fc); main+0xb9ff88 gives the minimap 0x3fef7bffe, every kind but bit 24 and a few others, so
+       movk x8, #0xfef7, lsl #16 -> #0xfff7 adds the Koroks. Then main+0x20fc720 still lets a Korok through only at the
+       zoom level 0 ([state +8]; the minimap's is 1, as the map's first one): a veneer also lets it through when bit 0 of
+       the state's flags (+0x51) is set -- the minimap, where the Korok check also keeps the icon within the minimap's
+       circle (main+0x20fc85c). The map keeps its own zoom rule. */
+    const char *mm=getenv("TOTK_KOROK_MINIMAP");
+    uint32_t mask_hi,zoom;memcpy(&mask_hi,m->base+0xb9ff8c,4);memcpy(&zoom,m->base+0x20fc720,4);
+    if(mm&&!strcmp(mm,"0"))fprintf(stderr,"[totk] 1.4.3 Korok map: not on the minimap (TOTK_KOROK_MINIMAP=0)\n");
+    else if(mask_hi!=0xf2bfdee8u||zoom!=0x34000128u)
+        fprintf(stderr,"[totk] 1.4.3 Korok map: main+0xb9ff8c / +0x20fc720 are %08x %08x, not 1.4.3's; not on the minimap\n",mask_hi,zoom);
+    else{
+        const uint64_t vz=base+64;
+        const uint32_t mini[5]={
+            0x34000088u,   /* cbz w8, ok: zoom level 0 */
+            0x39414668u,   /* ldrb w8, [x19, #0x51] */
+            0x37000048u,   /* tbnz w8, #0, ok: the minimap */
+            branch(vz+12,0x20fc724),   /* b: no icon */
+            branch(vz+16,0x20fc744)};  /* ok: b on to the position tests */
+        memcpy(m->base+vz,mini,sizeof mini);
+        const uint32_t w=0xf2bffee8u,jump=branch(0x20fc720,vz);memcpy(m->base+0xb9ff8c,&w,4);memcpy(m->base+0x20fc720,&jump,4);
+        fprintf(stderr,"[totk] 1.4.3 Korok map: on the minimap too (main+0xb9ff8c, +0x20fc720; TOTK_KOROK_MINIMAP=0 leaves it out)\n");}
 #endif
 }
 #if !TARGET_OS_IPHONE
@@ -1629,6 +1651,7 @@ void runtime_game_patches(Module *m) {
     if (!getenv("TOTK_EXPORT_IOS")) freecam_install(m);   /* after the benchmark camera, which takes the same site in survey sessions */
     if (!getenv("TOTK_EXPORT_IOS")) patch_cart_surf(m);   /* its veneer follows the free camera's */
     if (!getenv("TOTK_EXPORT_IOS")) patch_korok_map(m);   /* and this one the cart surfing's */
+    if (!getenv("TOTK_EXPORT_IOS")) freecam_map_install(m);   /* the free camera's minimap, after the Korok map's veneers */
 #endif
     patch_lod_distance(m);
     patch_far_distance(m);
