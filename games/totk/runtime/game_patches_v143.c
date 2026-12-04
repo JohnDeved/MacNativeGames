@@ -615,6 +615,61 @@ static void patch_cart_surf(Module *m){
             (unsigned long long)site,(unsigned long long)site2,(unsigned long long)v);
 #endif
 }
+/* Every Korok on the map, the found ones marked (Mac, 2026-12-05; TOTK_KOROK_MAP=0 leaves it out). The map keeps one
+   32-byte entry per Korok of Banc/<field>/HiddenKorok (808 hidden seeds, 100 Korok pairs): +0x10 / +0x14 its map
+   position, +0x18 its GameData flag, +0x1c its layer, +0x1d its kind (0 a hidden seed, 1 a pair), +0x1e..0x1f unused
+   (zero in every entry). main+0x20fc6c8 decides whether an entry gets an icon: the right layer, on screen, close enough
+   to the cursor at this zoom, and found -- a seed's bool flag set (main+0x20fc7fc), a pair's enum flag at its last state
+   (main+0x20fc858); not found, no icon. Twenty pooled icons (PaMapIconKorok_00) go to the entries that pass; a new one
+   gets the entry's kind as the frame of its Type animation (frame 0 one Korok, 1 the pair; main+0x734670 while the map
+   is open, main+0x91cfd0 as it opens; the setter, main+0x5e17ac, stores it as given). The community's "show all Koroks"
+   cheat for this build skips the flag test and marks nothing.
+   Here both outcomes of the flag test pass, and a veneer writes the icon's frame to the entry's spare byte +0x1e: -1 a
+   found seed, 0 a missing one, 1 a missing pair, 2 a found pair; the two frame loads take it from there as a signed
+   byte (ldrsb + scvtf, the ucvtf after them a nop). The game's own Type animation has keys at 0 and 1 and holds its
+   first and last keys outside them, so without the layout mod -1 draws one Korok and 2 the pair, exactly as the game;
+   scripts/make_korok_map_icons.py adds the cave icon's check mark at -1 and 2. A failed flag lookup still hides the
+   entry. Checked in a test session: missing Koroks in the plain icon, found ones with the check mark. */
+enum { KOROK_MAP_VENEER = 608 };   /* after the cart surfing veneers (+528..+596): 4 + 4 + 3 + 3 words, 16-byte aligned */
+static void patch_korok_map(Module *m){
+#if TARGET_OS_IPHONE
+    (void)m;
+#else
+    const char *e=getenv("TOTK_KOROK_MAP");
+    if(e&&!strcmp(e,"0")){fprintf(stderr,"[totk] 1.4.3 Korok map: off (TOTK_KOROK_MAP=0)\n");return;}
+    enum { SEED=0, PAIR=1, LIVE=2, OPEN=3 };
+    static const uint64_t site[4]={0x20fc7fc,0x20fc858,0x734670,0x91cfd0},back[4]={0x20fc85c,0x20fc85c,0x734674,0x91cfd4},
+                          conv[2]={0x734678,0x91cfdc};
+    static const uint32_t want[4]={0x35000308u,0x54fff661u,0x3d407500u,0x3d4076c0u};   /* cbnz w8 / b.ne / ldr b0 #0x1d x2 */
+    const uint64_t base=((m->file_size+15)&~15ULL)+KOROK_MAP_VENEER,data=(m->file_size+0x3fff)&~0x3fffULL,top=(data-64)&~15ULL;
+    const uint64_t v[4]={base,base+16,base+32,base+48};
+    for(int i=0;i<4;i++){uint32_t got;memcpy(&got,m->base+site[i],4);
+        if(got!=want[i]){fprintf(stderr,"[totk] 1.4.3 Korok map: main+%#llx is %08x, not 1.4.3's; off\n",(unsigned long long)site[i],got);return;}}
+    for(int i=0;i<2;i++){uint32_t got;memcpy(&got,m->base+conv[i],4);
+        if(got!=0x7e21d800u){fprintf(stderr,"[totk] 1.4.3 Korok map: main+%#llx is %08x, not ucvtf s0, s0; off\n",(unsigned long long)conv[i],got);return;}}
+    if(base<m->patch_off||base+64>top){fprintf(stderr,"[totk] 1.4.3 Korok map: no room in main's patch area tail; off\n");return;}
+    for(uint64_t i=base;i<base+64;i++)if(m->base[i]){fprintf(stderr,"[totk] 1.4.3 Korok map: patch area tail at +%#llx in use; off\n",(unsigned long long)i);return;}
+    const uint32_t seed[4]={   /* w8: the seed's bool flag; x20 the entry */
+        0x7100011fu,   /* cmp w8, #0 */
+        0x5a9f03e8u,   /* csetm w8, ne: found -1, missing 0 */
+        0x39007a88u,   /* strb w8, [x20, #0x1e] */
+        branch(v[SEED]+12,back[SEED])};   /* b: on to the distance test (an icon) */
+    const uint32_t pair[4]={   /* flags: the pair's enum flag compared with its last state */
+        0x1a9f17e8u,   /* cset w8, eq */
+        0x11000508u,   /* add w8, w8, #1: missing 1, found 2 */
+        0x39007a88u,   /* strb w8, [x20, #0x1e] */
+        branch(v[PAIR]+12,back[PAIR])};
+    const uint32_t live[3]={0x39c07908u,0x1e220100u,branch(v[LIVE]+8,back[LIVE])};   /* ldrsb w8, [x8, #0x1e]; scvtf s0, w8 */
+    const uint32_t open[3]={0x39c07ac8u,0x1e220100u,branch(v[OPEN]+8,back[OPEN])};   /* ldrsb w8, [x22, #0x1e]; scvtf s0, w8 */
+    memcpy(m->base+v[SEED],seed,sizeof seed);memcpy(m->base+v[PAIR],pair,sizeof pair);
+    memcpy(m->base+v[LIVE],live,sizeof live);memcpy(m->base+v[OPEN],open,sizeof open);
+    const uint32_t nop=0xd503201fu;
+    for(int i=0;i<4;i++){const uint32_t jump=branch(site[i],v[i]);memcpy(m->base+site[i],&jump,4);}
+    for(int i=0;i<2;i++)memcpy(m->base+conv[i],&nop,4);
+    fprintf(stderr,"[totk] 1.4.3 Korok map: every Korok on the map, found ones at frame -1 / 2 of their Type animation "
+            "(main+0x20fc7fc, +0x20fc858, +0x734670, +0x91cfd0; veneers +%#llx; TOTK_KOROK_MAP=0 turns it off)\n",(unsigned long long)base);
+#endif
+}
 #if !TARGET_OS_IPHONE
 void runtime_dof_set(int on){dof_off=!on;if(dof_flag)atomic_store(dof_flag,(uint32_t)dof_off);fprintf(stderr,"[totk] depth of field %s\n",on?"on":"off");}
 int runtime_dof_on(void){return !dof_off;}
@@ -1573,6 +1628,7 @@ void runtime_game_patches(Module *m) {
 #if !TARGET_OS_IPHONE
     if (!getenv("TOTK_EXPORT_IOS")) freecam_install(m);   /* after the benchmark camera, which takes the same site in survey sessions */
     if (!getenv("TOTK_EXPORT_IOS")) patch_cart_surf(m);   /* its veneer follows the free camera's */
+    if (!getenv("TOTK_EXPORT_IOS")) patch_korok_map(m);   /* and this one the cart surfing's */
 #endif
     patch_lod_distance(m);
     patch_far_distance(m);

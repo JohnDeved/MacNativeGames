@@ -184,6 +184,17 @@ Key **0** -- or the touchpad click on a DualSense or DualShock 4 -- detaches the
 
 A shield fused with something the game itself treats as slippery for shield surfing -- a Zonai Cart, Sled or Homing Cart, a mine cart, an ice block or the ice plate frozen water makes, Icy Meat, Icy Prime Meat, a frozen fish or Frozen Crab -- takes no durability from surfing, on any ground. (Icy Gourmet Meat, the frozen bird meats and Frozen River Snail are not slippery in the game and wear as usual.) Anything else (a plain shield, other fuses) wears as in the game, and blocking still costs durability. `TOTK_CART_SURF=0` turns it off.
 
+## Every Korok on the map (Tears of the Kingdom 1.4.3, Mac)
+
+The map shows every hidden Korok and every Korok pair you carry to a friend, not only the ones you found; zoomed in, as the game's own Korok icons. With the layout mod below, the found ones carry the check mark a cleared cave has, so the plain icons are the ones still missing:
+
+```sh
+python3.14 games/totk/scripts/make_korok_map_icons.py "$HOME/Library/Application Support/MacNativeGames/TOTK/mods/v143" \
+  --app "/Applications/Tears of the Kingdom.app"
+```
+
+It edits the Korok icon in the mod folder's own copy of the common layout archive (or the game's), from your own game files, and writes the manifest again; other mods in the folder stay as they are. Without it every Korok shows the plain icon. `TOTK_KOROK_MAP=0` turns the map change off.
+
 ## Screenshots
 
 The controller's capture button saves a picture of the game's own frame: the square button below the D-pad on a Nintendo controller (read from the controller's HID reports; the Home button stays macOS's own), and macOS's Share button on a DualSense, a DualShock 4 or an Xbox controller. One press, one picture. The keyboard's **P** does the same, and so does holding a DualSense or DualShock 4's **touchpad** for 3 seconds (one picture per hold; the touchpad keeps anything else you gave it). Both are the **Key bindings** page's last row, *Screenshot*: change the keys like any action, and pick another controller button for the 3-second hold, or none (kept in `controller-screenshot.txt` next to `controls.txt`: a button's `controls.txt` name or `none`; the touchpad without the file). The **Screenshots** page of the settings panel has a **Take screenshot** button too (A on a controller), which saves the game picture without the panel, which stays open. macOS keeps a Share button for its own screenshot gesture until a game asks otherwise; the game asks, so the button reaches it -- but a shortcut you bound to the button yourself (System Settings › Game Center) keeps it, and then the button takes no picture. The picture is the game's own frame, at the game's render resolution and without the letterbox bars: the boot screen's text, the FPS box and the settings panel are not in it.
