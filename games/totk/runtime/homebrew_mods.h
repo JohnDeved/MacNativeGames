@@ -190,22 +190,48 @@ static void homebrew_cart_surf(Module *m) {
    screen, close enough to the cursor at this zoom, and found -- a seed's bool flag set (main+0x20fc7fc), a pair's enum
    flag at its last state (main+0x20fc858); not found, no icon. Twenty pooled icons (PaMapIconKorok_00) go to the entries
    that pass; a new one gets the entry's kind as the frame of its Type animation (frame 0 one Korok, 1 the pair;
-   main+0x734670 while the map is open, main+0x91cfd0 as it opens; the setter, main+0x5e17ac, stores it as given). The
-   community's "show all Koroks" cheat for this build skips the flag test and marks nothing.
+   main+0x734670 in the icon loop at main+0x734554, main+0x91cfd0 in the one at main+0x91caac; the setter,
+   main+0x5e17ac, stores it as given). The community's "show all Koroks" cheat for this build skips the flag test and
+   marks nothing.
    Here both outcomes of the flag test pass, and a veneer writes the icon's frame to the entry's spare byte +0x1e: -1 a
    found seed, 0 a missing one, 1 a missing pair, 2 a found pair; the two frame loads take it from there as a signed byte
    (ldrsb + scvtf, the ucvtf after them a nop). Switched off, the veneers hide a missing Korok and give a found one its
    kind as the frame, as the game does. The game's own Type animation has keys at 0 and 1 and holds its first and last
    keys outside them, so without the layout mod -1 draws one Korok and 2 the pair, exactly as the game;
    scripts/make_korok_map_icons.py adds the cave icon's check mark at -1 and 2. A failed flag lookup still hides the
-   entry. x9 is free at both tests (nothing after them reads it before the function returns). */
+   entry. x9 is free at both tests (nothing after them reads it before the function returns).
+   The game sets the frame only when an icon is handed to an entry; an entry keeps its icon while it stays shown, so a
+   Korok found while the minimap shows it (or the switch flipped while the map is open) would keep its old frame until
+   the icons are handed out again (the pause menu). So each icon loop's "already has an icon" test (main+0x734574 and
+   main+0x91cad0, both cbz x21 with x22 the entry, x21 its icon) goes through a veneer that compares the icon animator's
+   frame ([x21 +0x40] +0x20, where the setter keeps it) with the entry's +0x1e and calls the setter when they differ.
+   Nothing after it reads the caller-saved registers it uses before setting them: the game's own path for a new icon
+   calls the setter and comes back to the same place. */
+/* The veneer at k for an icon loop's cbz x21, fresh (back: the instruction after it). */
+static void homebrew_korok_keep(uint32_t w[12], uint64_t k, uint64_t fresh, uint64_t back) {
+    const uint32_t keep[12] = {
+        0xb5000000u | hb_off19(k, k + 8) | 21,   /* cbnz x21, has one */
+        branch(k + 4, fresh),               /* none yet: the game's hand-out (its frame from the LIVE / OPEN veneer) */
+        0xf94022a0u,                        /* ldr x0, [x21, #0x40]: the icon's Type animator */
+        0x39c07ac8u,                        /* ldrsb w8, [x22, #0x1e]: the frame the entry wants */
+        0x1e220100u,                        /* scvtf s0, w8 */
+        0xbd402001u,                        /* ldr s1, [x0, #0x20]: the frame it shows */
+        0x1e212000u,                        /* fcmp s0, s1 */
+        hb_bcond(k + 28, k + 44, 0),        /* b.eq on */
+        0xf9400008u,                        /* ldr x8, [x0] */
+        0xf9406908u,                        /* ldr x8, [x8, #0xd0]: the setter */
+        0xd63f0100u,                        /* blr x8 */
+        branch(k + 44, back)};              /* on: the icon's update */
+    memcpy(w, keep, sizeof keep);
+}
 static void homebrew_korok_map(Module *m) {
     if (homebrew_env_off(HOMEBREW_KOROK_MAP)) { fprintf(stderr, "[totk] 1.4.3 Korok map: off (TOTK_KOROK_MAP=0)\n"); return; }
-    enum { SEED = 0, PAIR = 1, LIVE = 2, OPEN = 3 };
-    static const uint64_t site[4] = {0x20fc7fc, 0x20fc858, 0x734670, 0x91cfd0}, back[4] = {0x20fc85c, 0x20fc85c, 0x734674, 0x91cfd4},
-                          conv[2] = {0x734678, 0x91cfdc}, shown = 0x20fc85c, hidden = 0x20fc724;
-    static const uint32_t want[4] = {0x35000308u, 0x54fff661u, 0x3d407500u, 0x3d4076c0u};   /* cbnz w8 / b.ne / ldr b0 #0x1d x2 */
-    for (int i = 0; i < 4; i++) {
+    enum { SEED = 0, PAIR = 1, LIVE = 2, OPEN = 3, KEEP = 4, KEEP_MINI = 5, SITES = 6 };
+    static const uint64_t site[SITES] = {0x20fc7fc, 0x20fc858, 0x734670, 0x91cfd0, 0x734574, 0x91cad0},
+                          back[SITES] = {0x20fc85c, 0x20fc85c, 0x734674, 0x91cfd4, 0x734578, 0x91cad4},
+                          fresh[2] = {0x734638, 0x91cec4}, conv[2] = {0x734678, 0x91cfdc}, shown = 0x20fc85c, hidden = 0x20fc724;
+    static const uint32_t want[SITES] = {0x35000308u, 0x54fff661u, 0x3d407500u, 0x3d4076c0u, 0xb4000635u, 0xb4001fb5u};   /* cbnz w8 / b.ne / ldr b0 #0x1d x2 / cbz x21 */
+    for (int i = 0; i < SITES; i++) {
         uint32_t got; memcpy(&got, m->base + site[i], 4);
         if (got != want[i]) {
             fprintf(stderr, "[totk] 1.4.3 Korok map: main+%#llx is %08x, not 1.4.3's; off\n", (unsigned long long)site[i], got);
@@ -219,9 +245,9 @@ static void homebrew_korok_map(Module *m) {
             homebrew_why[HOMEBREW_KOROK_MAP] = "the game's code is not 1.4.3's"; return;
         }
     }
-    const uint64_t base = homebrew_veneer(m, 56 + 56 + 16 + 16, "Korok map");
+    const uint64_t base = homebrew_veneer(m, 56 + 56 + 16 + 16 + 48 + 48, "Korok map");
     if (!base) { homebrew_why[HOMEBREW_KOROK_MAP] = "no room for its code"; return; }
-    const uint64_t v[4] = {base, base + 56, base + 112, base + 128}, s = v[SEED], p = v[PAIR];
+    const uint64_t v[SITES] = {base, base + 56, base + 112, base + 128, base + 144, base + 192}, s = v[SEED], p = v[PAIR];
     uint32_t seed[14] = {   /* w8: the seed's bool flag; x20 the entry */
         hb_ldr_lit(s, s + 48, 9),           /* ldr x9, the switch */
         0xb9400129u,                        /* ldr w9, [x9] */
@@ -254,13 +280,17 @@ static void homebrew_korok_map(Module *m) {
     const uint32_t live[3] = {0x39c07908u, 0x1e220100u, branch(v[LIVE] + 8, back[LIVE])};   /* ldrsb w8, [x8, #0x1e]; scvtf s0, w8 */
     const uint32_t open[3] = {0x39c07ac8u, 0x1e220100u, branch(v[OPEN] + 8, back[OPEN])};   /* ldrsb w8, [x22, #0x1e]; scvtf s0, w8 */
     memcpy(m->base + v[SEED], seed, sizeof seed); memcpy(m->base + v[PAIR], pair, sizeof pair);
+    uint32_t keep[2][12];
+    for (int i = 0; i < 2; i++) homebrew_korok_keep(keep[i], v[KEEP + i], fresh[i], back[KEEP + i]);
     memcpy(m->base + v[LIVE], live, sizeof live); memcpy(m->base + v[OPEN], open, sizeof open);
+    memcpy(m->base + v[KEEP], keep[0], sizeof keep[0]); memcpy(m->base + v[KEEP_MINI], keep[1], sizeof keep[1]);
     const uint32_t nop = 0xd503201fu;
-    for (int i = 0; i < 4; i++) { const uint32_t jump = branch(site[i], v[i]); memcpy(m->base + site[i], &jump, 4); }
+    for (int i = 0; i < SITES; i++) { const uint32_t jump = branch(site[i], v[i]); memcpy(m->base + site[i], &jump, 4); }
     for (int i = 0; i < 2; i++) memcpy(m->base + conv[i], &nop, 4);
     homebrew_installed(HOMEBREW_KOROK_MAP);
-    fprintf(stderr, "[totk] 1.4.3 Korok map: every Korok on the map, found ones at frame -1 / 2 of their Type animation "
-            "(main+0x20fc7fc, +0x20fc858, +0x734670, +0x91cfd0; veneers +%#llx; TOTK_KOROK_MAP=0 turns it off)\n", (unsigned long long)base);
+    fprintf(stderr, "[totk] 1.4.3 Korok map: every Korok on the map, found ones at frame -1 / 2 of their Type animation, "
+            "kept current on a shown icon (main+0x20fc7fc, +0x20fc858, +0x734670, +0x91cfd0, +0x734574, +0x91cad0; veneers +%#llx; "
+            "TOTK_KOROK_MAP=0 turns it off)\n", (unsigned long long)base);
 
     /* The minimap too. A map's icon kinds are a mask at map +0x1028 (bit 24: the Korok loop, main+0x7338fc); main+0xb9ff88
        gives the minimap 0x3fef7bffe, every kind but bit 24 and a few others, so movk x8, #0xfef7, lsl #16 -> #0xfff7 adds

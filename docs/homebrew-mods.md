@@ -50,7 +50,7 @@ python3.14 games/totk/scripts/make_korok_map_icons.py "$HOME/Library/Application
   --app "/Applications/Tears of the Kingdom.app"
 ```
 
-It edits the Korok icon in the mod folder's own copy of the common layout archive (or the game's), from your own game files, and writes the manifest again; other mods in the folder stay as they are. Without it every Korok shows the plain icon. Switched off, the map shows the Koroks you found, as the game does.
+It edits the Korok icon in the mod folder's own copy of the common layout archive (or the game's), from your own game files, and writes the manifest again; other mods in the folder stay as they are. Without it every Korok shows the plain icon. A Korok you find while the minimap shows it gets its check mark at once (the game itself only sets an icon's look when it hands the icon out, which for the minimap means the next time you pause). Switched off, the map shows the Koroks you found, as the game does.
 
 ## PlayStation buttons as the icon mod draws them
 
