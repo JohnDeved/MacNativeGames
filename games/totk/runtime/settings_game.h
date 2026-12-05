@@ -120,6 +120,9 @@
 #define SETTINGS_GAMEBANANA_CHARACTERS 36350
 #define SETTINGS_GAMEBANANA_MODELS 22388
 #endif
+#if defined(TOTK_GAME_V143)
+#define SETTINGS_HAS_HOMEBREW 1   /* this fork's homebrew mods (homebrew_settings.h) */
+#endif
 #if defined(TOTK_GAME_V143) || defined(GAME_BOTW190)
 #define SETTINGS_HAS_AA_ROWS 1   /* the effects page's quality row follows the method (settings_aa_rebuild, part 2) */
 #endif
@@ -789,6 +792,9 @@ static void settings_picture_rows(NSMutableArray<TOTKSettingRow *> *rows, int mo
 }
 #endif
 
+#if SETTINGS_HAS_HOMEBREW
+#include "homebrew_settings.h"   /* this fork's homebrew mods: the Homebrew page's rows */
+#endif
 static NSArray<TOTKSettingRow *> *settings_rows(void) {
  NSMutableArray<TOTKSettingRow *> *rows=[NSMutableArray array];
  /* Display */
@@ -928,6 +934,9 @@ static NSArray<TOTKSettingRow *> *settings_rows(void) {
  [rows addObject:settings_aniso_row()];
  [rows addObjectsFromArray:settings_effect_rows()];
  for(NSUInteger i=0;i<rows.count;i++)rows[i].page=i<display?SETTINGS_PAGE_DISPLAY:i<input?SETTINGS_PAGE_INPUT:i<users?SETTINGS_PAGE_USERS:SETTINGS_PAGE_EFFECTS;
+#if SETTINGS_HAS_HOMEBREW
+ homebrew_settings_rows(rows);   /* homebrew_settings.h */
+#endif
  if(vr_enabled()){   /* zeldaVR, its own page: the game's render resolution again (the display page's setting), camera, VR settings */
   NSUInteger vr=rows.count;
   if(res.count>=2)[rows addObject:settings_row(settings_text("游戏渲染分辨率","Game render resolution"),res,resModes,

@@ -562,136 +562,6 @@ static void patch_dof(Module *m){
     fprintf(stderr,"[totk] 1.4.3 depth of field %s (DOF requests at main+0x1ec606c / 0x1ec6180), stub +%#llx\n",dof_off?"off":"on",(unsigned long long)stub);
 #endif
 }
-/* No shield wear while surfing on a skateboard-like fuse (Mac, 2026-12-03; TOTK_CART_SURF=0 leaves it out). The player's
-   update adds the held shield's surf wear while it slides faster than 0.9 m/s: main+0x2b5050 loads the shield component's
-   ShieldSurfingDamageRatio (+0x6f4, the component's copy of ShieldParam +0x1ac, made at main+0xe30a7c) into s0 and feeds
-   it to the player's wear accumulator (+0x144c, main+0xabb6ec: += time step * ratio). The wear itself reaches the shield's
-   life component as a request (bit 1 of the request byte +0x18, main+0x300fa0): main+0x301958 loads the same ratio as the
-   hit's factor (bit 2, other wear, adds 1.0), and a factor above 0 takes durability (main+0x300fb8). Found with read and
-   write watchpoints while Link surfed in Eldin Canyon: a Mine-Cart Shield took 1 such hit in a 4.5 s surf, and still 2 with
-   only the accumulator zeroed (the requests also come from the surf's landings), so both loads are patched.
-   A fused shield (+0x50c) keeps its fuse's surf flags at +0x240: bit 8 is ShieldSurfingslipperinessUp (the friction code,
-   main+0x1bf55e0, gives it friction 0.1; bit 9, slipperinessDown, 2.0). The game gives that sub-type to the Zonai Cart,
-   Sled and Chaser, the mine carts (DgnObj_Train_*, FldObj_DeathMtArtifactTrain_*), ice blocks and frozen boards, chilled
-   foods and two shields. Each load branches to a veneer that keeps the ratio unless the shield is fused with bit 8 set,
-   when it is 0: nothing accumulates and a surf hit takes nothing. Guard damage and other wear are untouched. At the first
-   x8 is free (main+0x2b505c sets it again); at the second w8 holds the request byte, so x10 is kept on the stack. The flags
-   are not touched. The veneers follow the free camera's in the patch area tail. */
-enum { CART_SURF_VENEER = 576, CART_WEAR_VENEER = 608 };   /* after the free camera's veneer (freecam.h, +544..+576) */
-static void patch_cart_surf(Module *m){
-#if TARGET_OS_IPHONE
-    (void)m;
-#else
-    const char *e=getenv("TOTK_CART_SURF");
-    if(e&&!strcmp(e,"0")){fprintf(stderr,"[totk] 1.4.3 cart surfing: off (TOTK_CART_SURF=0)\n");return;}
-    const uint64_t site=0x2b5050,back=0x2b5054,site2=0x301958,back2=0x30195c,data=(m->file_size+0x3fff)&~0x3fffULL,
-                   v=((m->file_size+15)&~15ULL)+CART_SURF_VENEER,v2=((m->file_size+15)&~15ULL)+CART_WEAR_VENEER,
-                   top=(data-64)&~15ULL;   /* the VR veneers' */
-    uint32_t got,got2;memcpy(&got,m->base+site,4);memcpy(&got2,m->base+site2,4);
-    if(got!=0xbd46f400u||got2!=0xbd46f520u){fprintf(stderr,"[totk] 1.4.3 cart surfing: the surf wear code is not 1.4.3's (%08x %08x); off\n",got,got2);return;}
-    if(v<m->patch_off||v2+36>top){fprintf(stderr,"[totk] 1.4.3 cart surfing: no room in main's patch area tail; off\n");return;}
-    for(uint64_t i=v;i<v2+36;i++)if(m->base[i]){fprintf(stderr,"[totk] 1.4.3 cart surfing: patch area tail at +%#llx in use; off\n",(unsigned long long)i);return;}
-    const uint32_t words[7]={   /* the accumulator: x0 the shield component, x8 free */
-        0xbd46f400u,   /* ldr s0, [x0, #0x6f4]: the shield's surf wear ratio (the instruction replaced) */
-        0x39543008u,   /* ldrb w8, [x0, #0x50c]: fused? */
-        0x34000088u,   /* cbz w8, back */
-        0xb9424008u,   /* ldr w8, [x0, #0x240]: the fuse's surf flags */
-        0x36400048u,   /* tbz w8, #8, back: not slipperinessUp */
-        0x1e2703e0u,   /* fmov s0, wzr: no wear */
-        branch(v+24,back)};
-    const uint32_t words2[9]={   /* the surf hit's factor: x9 the shield component, w8 the request byte (live) */
-        0xbd46f520u,   /* ldr s0, [x9, #0x6f4] (the instruction replaced) */
-        0xf81f0fea,    /* str x10, [sp, #-16]! */
-        0x3954312au,   /* ldrb w10, [x9, #0x50c]: fused? */
-        0x3400008au,   /* cbz w10, restore */
-        0xb942412au,   /* ldr w10, [x9, #0x240]: the fuse's surf flags */
-        0x3640004au,   /* tbz w10, #8, restore */
-        0x1e2703e0u,   /* fmov s0, wzr: the hit takes nothing */
-        0xf84107eau,   /* restore: ldr x10, [sp], #16 */
-        branch(v2+32,back2)};
-    memcpy(m->base+v,words,sizeof words);memcpy(m->base+v2,words2,sizeof words2);
-    const uint32_t jump=branch(site,v),jump2=branch(site2,v2);memcpy(m->base+site,&jump,4);memcpy(m->base+site2,&jump2,4);
-    fprintf(stderr,"[totk] 1.4.3 cart surfing: no shield wear while surfing on a cart, sled, mine cart or ice fuse (main+%#llx and +%#llx, veneers +%#llx; TOTK_CART_SURF=0 turns it off)\n",
-            (unsigned long long)site,(unsigned long long)site2,(unsigned long long)v);
-#endif
-}
-/* Every Korok on the map, the found ones marked (Mac, 2026-12-05; TOTK_KOROK_MAP=0 leaves it out). The map keeps one
-   32-byte entry per Korok of Banc/<field>/HiddenKorok (808 hidden seeds, 100 Korok pairs): +0x10 / +0x14 its map
-   position, +0x18 its GameData flag, +0x1c its layer, +0x1d its kind (0 a hidden seed, 1 a pair), +0x1e..0x1f unused
-   (zero in every entry). main+0x20fc6c8 decides whether an entry gets an icon: the right layer, on screen, close enough
-   to the cursor at this zoom, and found -- a seed's bool flag set (main+0x20fc7fc), a pair's enum flag at its last state
-   (main+0x20fc858); not found, no icon. Twenty pooled icons (PaMapIconKorok_00) go to the entries that pass; a new one
-   gets the entry's kind as the frame of its Type animation (frame 0 one Korok, 1 the pair; main+0x734670 while the map
-   is open, main+0x91cfd0 as it opens; the setter, main+0x5e17ac, stores it as given). The community's "show all Koroks"
-   cheat for this build skips the flag test and marks nothing.
-   Here both outcomes of the flag test pass, and a veneer writes the icon's frame to the entry's spare byte +0x1e: -1 a
-   found seed, 0 a missing one, 1 a missing pair, 2 a found pair; the two frame loads take it from there as a signed
-   byte (ldrsb + scvtf, the ucvtf after them a nop). The game's own Type animation has keys at 0 and 1 and holds its
-   first and last keys outside them, so without the layout mod -1 draws one Korok and 2 the pair, exactly as the game;
-   scripts/make_korok_map_icons.py adds the cave icon's check mark at -1 and 2. A failed flag lookup still hides the
-   entry. Checked in a test session: missing Koroks in the plain icon, found ones with the check mark. */
-enum { KOROK_MAP_VENEER = 656 };   /* after the cart surfing veneers (+576..+644): 4 + 4 + 3 + 3 + 5 words, 16-byte aligned */
-static void patch_korok_map(Module *m){
-#if TARGET_OS_IPHONE
-    (void)m;
-#else
-    const char *e=getenv("TOTK_KOROK_MAP");
-    if(e&&!strcmp(e,"0")){fprintf(stderr,"[totk] 1.4.3 Korok map: off (TOTK_KOROK_MAP=0)\n");return;}
-    enum { SEED=0, PAIR=1, LIVE=2, OPEN=3 };
-    static const uint64_t site[4]={0x20fc7fc,0x20fc858,0x734670,0x91cfd0},back[4]={0x20fc85c,0x20fc85c,0x734674,0x91cfd4},
-                          conv[2]={0x734678,0x91cfdc};
-    static const uint32_t want[4]={0x35000308u,0x54fff661u,0x3d407500u,0x3d4076c0u};   /* cbnz w8 / b.ne / ldr b0 #0x1d x2 */
-    const uint64_t base=((m->file_size+15)&~15ULL)+KOROK_MAP_VENEER,data=(m->file_size+0x3fff)&~0x3fffULL,top=(data-64)&~15ULL;
-    const uint64_t v[4]={base,base+16,base+32,base+48};
-    for(int i=0;i<4;i++){uint32_t got;memcpy(&got,m->base+site[i],4);
-        if(got!=want[i]){fprintf(stderr,"[totk] 1.4.3 Korok map: main+%#llx is %08x, not 1.4.3's; off\n",(unsigned long long)site[i],got);return;}}
-    for(int i=0;i<2;i++){uint32_t got;memcpy(&got,m->base+conv[i],4);
-        if(got!=0x7e21d800u){fprintf(stderr,"[totk] 1.4.3 Korok map: main+%#llx is %08x, not ucvtf s0, s0; off\n",(unsigned long long)conv[i],got);return;}}
-    if(base<m->patch_off||base+96>top){fprintf(stderr,"[totk] 1.4.3 Korok map: no room in main's patch area tail; off\n");return;}
-    for(uint64_t i=base;i<base+96;i++)if(m->base[i]){fprintf(stderr,"[totk] 1.4.3 Korok map: patch area tail at +%#llx in use; off\n",(unsigned long long)i);return;}
-    const uint32_t seed[4]={   /* w8: the seed's bool flag; x20 the entry */
-        0x7100011fu,   /* cmp w8, #0 */
-        0x5a9f03e8u,   /* csetm w8, ne: found -1, missing 0 */
-        0x39007a88u,   /* strb w8, [x20, #0x1e] */
-        branch(v[SEED]+12,back[SEED])};   /* b: on to the distance test (an icon) */
-    const uint32_t pair[4]={   /* flags: the pair's enum flag compared with its last state */
-        0x1a9f17e8u,   /* cset w8, eq */
-        0x11000508u,   /* add w8, w8, #1: missing 1, found 2 */
-        0x39007a88u,   /* strb w8, [x20, #0x1e] */
-        branch(v[PAIR]+12,back[PAIR])};
-    const uint32_t live[3]={0x39c07908u,0x1e220100u,branch(v[LIVE]+8,back[LIVE])};   /* ldrsb w8, [x8, #0x1e]; scvtf s0, w8 */
-    const uint32_t open[3]={0x39c07ac8u,0x1e220100u,branch(v[OPEN]+8,back[OPEN])};   /* ldrsb w8, [x22, #0x1e]; scvtf s0, w8 */
-    memcpy(m->base+v[SEED],seed,sizeof seed);memcpy(m->base+v[PAIR],pair,sizeof pair);
-    memcpy(m->base+v[LIVE],live,sizeof live);memcpy(m->base+v[OPEN],open,sizeof open);
-    const uint32_t nop=0xd503201fu;
-    for(int i=0;i<4;i++){const uint32_t jump=branch(site[i],v[i]);memcpy(m->base+site[i],&jump,4);}
-    for(int i=0;i<2;i++)memcpy(m->base+conv[i],&nop,4);
-    fprintf(stderr,"[totk] 1.4.3 Korok map: every Korok on the map, found ones at frame -1 / 2 of their Type animation "
-            "(main+0x20fc7fc, +0x20fc858, +0x734670, +0x91cfd0; veneers +%#llx; TOTK_KOROK_MAP=0 turns it off)\n",(unsigned long long)base);
-    /* The minimap too (TOTK_KOROK_MINIMAP=0 leaves it out). A map's icon kinds are a mask at map +0x1028 (bit 24: the
-       Korok loop, main+0x7338fc); main+0xb9ff88 gives the minimap 0x3fef7bffe, every kind but bit 24 and a few others, so
-       movk x8, #0xfef7, lsl #16 -> #0xfff7 adds the Koroks. Then main+0x20fc720 still lets a Korok through only at the
-       zoom level 0 ([state +8]; the minimap's is 1, as the map's first one): a veneer also lets it through when bit 0 of
-       the state's flags (+0x51) is set -- the minimap, where the Korok check also keeps the icon within the minimap's
-       circle (main+0x20fc85c). The map keeps its own zoom rule. */
-    const char *mm=getenv("TOTK_KOROK_MINIMAP");
-    uint32_t mask_hi,zoom;memcpy(&mask_hi,m->base+0xb9ff8c,4);memcpy(&zoom,m->base+0x20fc720,4);
-    if(mm&&!strcmp(mm,"0"))fprintf(stderr,"[totk] 1.4.3 Korok map: not on the minimap (TOTK_KOROK_MINIMAP=0)\n");
-    else if(mask_hi!=0xf2bfdee8u||zoom!=0x34000128u)
-        fprintf(stderr,"[totk] 1.4.3 Korok map: main+0xb9ff8c / +0x20fc720 are %08x %08x, not 1.4.3's; not on the minimap\n",mask_hi,zoom);
-    else{
-        const uint64_t vz=base+64;
-        const uint32_t mini[5]={
-            0x34000088u,   /* cbz w8, ok: zoom level 0 */
-            0x39414668u,   /* ldrb w8, [x19, #0x51] */
-            0x37000048u,   /* tbnz w8, #0, ok: the minimap */
-            branch(vz+12,0x20fc724),   /* b: no icon */
-            branch(vz+16,0x20fc744)};  /* ok: b on to the position tests */
-        memcpy(m->base+vz,mini,sizeof mini);
-        const uint32_t w=0xf2bffee8u,jump=branch(0x20fc720,vz);memcpy(m->base+0xb9ff8c,&w,4);memcpy(m->base+0x20fc720,&jump,4);
-        fprintf(stderr,"[totk] 1.4.3 Korok map: on the minimap too (main+0xb9ff8c, +0x20fc720; TOTK_KOROK_MINIMAP=0 leaves it out)\n");}
-#endif
-}
 #if !TARGET_OS_IPHONE
 void runtime_dof_set(int on){dof_off=!on;if(dof_flag)atomic_store(dof_flag,(uint32_t)dof_off);fprintf(stderr,"[totk] depth of field %s\n",on?"on":"off");}
 int runtime_dof_on(void){return !dof_off;}
@@ -1612,7 +1482,7 @@ static void vr_headlook_install(Module *m){
     camera_distance_load();
     fprintf(stderr,"[vr] head look: camera hook at main+%#llx, all native views at main+%#llx, branches +%#llx (TOTK_VR_HEADLOOK=0 turns it off)\n",(unsigned long long)site,(unsigned long long)callee,(unsigned long long)v1);
 }
-#include "freecam.h"   /* the free camera (Mac): key 0 / the touchpad click; the gameplay camera from g_vr_cam above */
+#include "homebrew_mods.h"   /* this fork's homebrew mods (Mac): the free camera, cart surfing, the Korok map; they use g_vr_cam above */
 #endif
 static void patch_output_res(Module *m);
 static void patch_render_res(Module *m);
@@ -1652,15 +1522,7 @@ void runtime_game_patches(Module *m) {
     patch_fov(m);   /* after aspect_install: Vert+ may hold the same load */
     patch_shadow_res(m);
     patch_dof(m);
-    /* The free camera, cart surfing and the Korok map last: their veneers follow main's own stubs in the patch area tail
-       and turn themselves off (with a message) when that space is taken, where main's stubs stop the game. */
-#if !TARGET_OS_IPHONE
-    if (!getenv("TOTK_EXPORT_IOS")) freecam_install(m);   /* after the benchmark camera, which takes the same site in survey sessions */
-    if (!getenv("TOTK_EXPORT_IOS")) patch_cart_surf(m);   /* its veneer follows the free camera's */
-    if (!getenv("TOTK_EXPORT_IOS")) patch_korok_map(m);   /* and this one the cart surfing's */
-    if (!getenv("TOTK_EXPORT_IOS")) freecam_map_install(m);   /* the free camera's minimap, after the Korok map's veneers */
-    if (!getenv("TOTK_EXPORT_IOS")) freecam_world_install(m);   /* the world around the free camera, after the minimap's */
-#endif
+    homebrew_install(m);   /* this fork's homebrew mods (homebrew_mods.h), last: they turn off where main's stubs would stop the game */
     const char *enabled = getenv("TOTK_FPS60");
     if (enabled && !strcmp(enabled, "0")) {
         fprintf(stderr, "[totk] 1.4.3 shipping frame controller (TOTK_FPS60=0)\n");

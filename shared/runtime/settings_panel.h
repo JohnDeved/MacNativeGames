@@ -75,7 +75,7 @@ static inline int settings_read_number(const char *name, double lo, double hi, d
 /* The pages, in tab order. A page added here is counted in perPage (the panel height), given its tab, and its rows a
    SETTINGS_PAGE_* in the game's settings_rows. VR (zeldaVR) is last and only there while VR is on (settings_pages); a page
    the game does not have (its SETTINGS_HAS_*) has no tab (settings_page_present). */
-enum { SETTINGS_PAGE_DISPLAY, SETTINGS_PAGE_INPUT, SETTINGS_PAGE_USERS, SETTINGS_PAGE_EFFECTS, SETTINGS_PAGE_BINDINGS, SETTINGS_PAGE_CONTRIB, SETTINGS_PAGE_BOARD, SETTINGS_PAGE_SHOTS, SETTINGS_PAGE_CHEATS, SETTINGS_PAGE_CHARACTERS, SETTINGS_PAGE_MODELS, SETTINGS_PAGE_OCARINA, SETTINGS_PAGE_VR, SETTINGS_PAGES };
+enum { SETTINGS_PAGE_DISPLAY, SETTINGS_PAGE_INPUT, SETTINGS_PAGE_USERS, SETTINGS_PAGE_EFFECTS, SETTINGS_PAGE_BINDINGS, SETTINGS_PAGE_CONTRIB, SETTINGS_PAGE_BOARD, SETTINGS_PAGE_SHOTS, SETTINGS_PAGE_CHEATS, SETTINGS_PAGE_CHARACTERS, SETTINGS_PAGE_MODELS, SETTINGS_PAGE_OCARINA, SETTINGS_PAGE_HOMEBREW, SETTINGS_PAGE_VR, SETTINGS_PAGES };
 static void settings_refresh_all(void);
 static void settings_rebuild(void);
 static void settings_pointer_used(void);
@@ -248,6 +248,9 @@ enum { SETTINGS_BIND_PANEL = 100 };
 #ifndef SETTINGS_HAS_OCARINA
 #define SETTINGS_HAS_OCARINA 0   /* the 陶笛 page: songs played into the game's microphone (Ocarina of Time on the Mac) */
 #endif
+#ifndef SETTINGS_HAS_HOMEBREW
+#define SETTINGS_HAS_HOMEBREW 0   /* the Homebrew page: a fork's own mods, the game's rows (TotK 1.4.3: homebrew_settings.h) */
+#endif
 #ifndef SETTINGS_HAS_CONTRIB
 #define SETTINGS_HAS_CONTRIB 1
 #endif
@@ -282,6 +285,7 @@ static BOOL settings_page_present(NSInteger page) {
   case SETTINGS_PAGE_MODELS:return SETTINGS_HAS_MODELS;
   case SETTINGS_PAGE_CONTRIB:return SETTINGS_HAS_CONTRIB;
   case SETTINGS_PAGE_OCARINA:return SETTINGS_HAS_OCARINA;
+  case SETTINGS_PAGE_HOMEBREW:return SETTINGS_HAS_HOMEBREW;
 #if SETTINGS_HAS_VR
   case SETTINGS_PAGE_VR:return vr_enabled()!=0;
 #else
@@ -664,7 +668,7 @@ enum { SETTINGS_W = 740, SETTINGS_NARROW_W = 600, SETTINGS_ROW_H = 34, SETTINGS_
  title.textColor=NSColor.whiteColor;title.frame=NSMakeRect(18,h-38,300,24);[self addSubview:title];
  NSButton *close=[NSButton buttonWithTitle:@"✕" target:self action:@selector(close:)];close.bordered=NO;close.refusesFirstResponder=YES;
  close.font=[NSFont systemFontOfSize:15 weight:NSFontWeightBold];close.contentTintColor=NSColor.whiteColor;close.frame=NSMakeRect(W-40,h-40,28,28);[self addSubview:close];
- NSArray<NSString *> *pageNames=@[settings_text("画面","Display"),settings_text("输入","Input"),settings_text("用户","User"),settings_text("画面效果","Effects"),settings_text("按键设置","Key bindings"),settings_text("着色器贡献","Shaders"),settings_text("性能排行榜","Performance"),settings_text("截图分享","Screenshots"),settings_text("金手指","Cheats"),settings_text("角色替换","Characters"),settings_text("模型选择","Models"),settings_text("陶笛","Ocarina"),@"VR"];   /* SETTINGS_PAGE_* order */
+ NSArray<NSString *> *pageNames=@[settings_text("画面","Display"),settings_text("输入","Input"),settings_text("用户","User"),settings_text("画面效果","Effects"),settings_text("按键设置","Key bindings"),settings_text("着色器贡献","Shaders"),settings_text("性能排行榜","Performance"),settings_text("截图分享","Screenshots"),settings_text("金手指","Cheats"),settings_text("角色替换","Characters"),settings_text("模型选择","Models"),settings_text("陶笛","Ocarina"),settings_text("自制模组","Homebrew"),@"VR"];   /* SETTINGS_PAGE_* order */
  NSMutableArray<NSString *> *tabNames=[NSMutableArray array];   /* the pages this game has (settings_page_present) */
  for(NSInteger p=0;p<SETTINGS_PAGES;p++)if(settings_page_present(p))[tabNames addObject:pageNames[(NSUInteger)p]];
  TOTKTabs *tabs=[[TOTKTabs alloc] initWithLabels:tabNames target:self action:@selector(tabChanged:)];
@@ -751,6 +755,11 @@ enum { SETTINGS_W = 740, SETTINGS_NARROW_W = 600, SETTINGS_ROW_H = 34, SETTINGS_
  [pages addObject:rowPage(SETTINGS_PAGE_OCARINA)];   /* the game's rows on its 陶笛 page (settings_game.h) */
 #else
  [pages addObject:[[NSView alloc] initWithFrame:NSZeroRect]];   /* no 陶笛 page: its place kept, self.pages[SETTINGS_PAGE_*] */
+#endif
+#if SETTINGS_HAS_HOMEBREW
+ [pages addObject:rowPage(SETTINGS_PAGE_HOMEBREW)];   /* the game's rows on its Homebrew page (settings_game.h) */
+#else
+ [pages addObject:[[NSView alloc] initWithFrame:NSZeroRect]];   /* no Homebrew page */
 #endif
 #if SETTINGS_HAS_VR
  if(vr_enabled())[pages addObject:rowPage(SETTINGS_PAGE_VR)];

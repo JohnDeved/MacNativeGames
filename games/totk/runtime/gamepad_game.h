@@ -42,7 +42,8 @@ static inline void gamepad_game_hid_input(uint64_t buttons, const float axes[4])
 }
 static inline void gamepad_game_dsu_input(int active) { if (active) runtime_prompt_note_input(PROMPT_SWITCH); }
 
-/* ---- the touchpad click toggles the free camera (runtime/freecam.h; input.c's weak default does nothing elsewhere) ---- */
+/* ---- this fork's homebrew mods (homebrew.h): the touchpad click toggles the free camera ---- */
+#include "homebrew.h"
 #define GAMEPAD_GAME_TOUCHPAD 1
 static inline void gamepad_game_touchpad(void) { runtime_freecam_toggle(); }
 

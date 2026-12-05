@@ -1,13 +1,14 @@
 /* Free camera (Mac, Tears of the Kingdom 1.4.3). Key 0 (freecam-key.txt next to controls.txt names another key from
    keyboard.txt's list, such as "f6" or "grave") or the touchpad click of a DualSense / DualShock 4 (when the touchpad
    drives nothing else and is not the settings button) detaches the camera from Link and back; Plus (Esc) also leaves.
-   TOTK_FREECAM=0 leaves it out.
+   TOTK_FREECAM=0 leaves it out; the settings panel's Homebrew page switches it off and on (homebrew_mods.h, which
+   includes this file and hands out its veneers' space).
 
    The hook: the look-at camera update stores the frame's eye (doubles +0x60, floats +0x38), target (doubles +0x78,
    floats +0x44) and up (floats +0x50) into the camera in x20 and then builds the view matrix from d1,d2,d0 / d3,d4,d5 /
    s7,s16,s17; the controller in x19 keeps the vertical FOV in radians at +0x13c, which main+0x628c3c copies to the
    projection (game_patches_v143.c, the benchmark camera, the point UltraCam's camera controller hooks too). The adrp at
-   main+0x628828 branches to a veneer in the rewriter's patch area tail (after main's own stubs, +544) that saves x16 / x17
+   main+0x628828 branches to a veneer in the rewriter's patch area tail (homebrew_veneer) that saves x16 / x17
    and jumps to totk_freecam_hook here. While the free camera is engaged that saves every register and calls
    totk_freecam_camera on the game's own thread with the saved vector registers, which it changes: the game builds the
    matrix from the free camera's eye, target and up, and its controller and camera keep their own state, so the view is
@@ -25,7 +26,8 @@
      A (E, Return)                   the game's field of view and base speed again
      Plus (Esc)                      leave the free camera
    It is not checked against walls. While it flies the minimap follows it and the world streams in around it (freecam_map_install,
-   freecam_world_install); Link and everything that reacts to the player stay where he is. */
+   freecam_world_install, each with its own switch on the Homebrew page); Link and everything that reacts to the player
+   stay where he is. */
 #pragma once
 #include <TargetConditionals.h>
 #if !TARGET_OS_IPHONE
@@ -38,15 +40,15 @@
 #include <string.h>
 #include <time.h>
 
-enum { FREECAM_VENEER = 544 };   /* after the sun's shadow stub (+496..+532, patch_shadow_res) in the patch area tail */
 enum { FC_A = 1 << 0, FC_B = 1 << 1, FC_X = 1 << 2, FC_LSTICK = 1 << 4, FC_R = 1 << 7, FC_ZL = 1 << 8, FC_ZR = 1 << 9,
        FC_PLUS = 1 << 10, FC_DLEFT = 1 << 12, FC_DUP = 1 << 13, FC_DRIGHT = 1 << 14, FC_DDOWN = 1 << 15 };
 
 /* Read by totk_freecam_hook: the veneer's return (its ldp x16, x17) and whether the camera needs the C side at all. */
 uint64_t g_freecam_back = 0;
 uint32_t g_freecam_engaged = 0;
-/* Read by the map veneer (freecam_map_install): 1 while the free camera flies, and where its eye is (world x, y, z). */
-uint32_t g_freecam_flying = 0;
+/* 1 while the free camera flies, and where its eye is (world x, y, z); the map and world veneers read their own flags,
+   1 while it flies and their switch on the Homebrew page is on (g_homebrew_on, homebrew_mods.h). */
+uint32_t g_freecam_flying = 0, g_freecam_map_on = 0, g_freecam_world_on = 0;
 float g_freecam_where[3];
 static int freecam_installed;
 static _Atomic int freecam_want;
@@ -60,6 +62,7 @@ static uint64_t freecam_now(void) {
 int runtime_freecam_on(void) { return atomic_load(&freecam_want); }
 static void freecam_set(int on) {
     if (on && !freecam_installed) { fprintf(stderr, "[freecam] not available in this session (see the [freecam] line at start)\n"); return; }
+    if (on && !__atomic_load_n(&g_homebrew_on[HOMEBREW_FREECAM], __ATOMIC_SEQ_CST)) { fprintf(stderr, "[freecam] switched off on the settings panel's Homebrew page\n"); return; }
     atomic_store(&freecam_want, on);
     if (on) __atomic_store_n(&g_freecam_engaged, 1, __ATOMIC_SEQ_CST);   /* off: the camera side lets go (it restores the FOV first) */
 }
@@ -105,6 +108,7 @@ static void freecam_camera_locked(uint64_t controller, uint64_t camera, uint8_t 
         if (fc.active) {
             fc.active = 0; fc.restoring = 1; fc.restore_until = now + 500000000ull;
             __atomic_store_n(&g_freecam_flying, 0, __ATOMIC_SEQ_CST);   /* the map follows Link again */
+            __atomic_store_n(&g_freecam_map_on, 0, __ATOMIC_SEQ_CST); __atomic_store_n(&g_freecam_world_on, 0, __ATOMIC_SEQ_CST);
             fprintf(stderr, "[freecam] off\n");
         }
         /* The game's field of view back where it still holds the free camera's (a controller that does not set it every
@@ -190,6 +194,8 @@ static void freecam_camera_locked(uint64_t controller, uint64_t camera, uint8_t 
     memcpy(fovp, &fc.fov, 4); fc.written_fov = fc.fov;
     for (int i = 0; i < 3; i++) __atomic_store_n((uint32_t *)&g_freecam_where[i], ({ float v = (float)fc.pos[i]; uint32_t u; memcpy(&u, &v, 4); u; }), __ATOMIC_RELAXED);
     __atomic_store_n(&g_freecam_flying, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_freecam_map_on, __atomic_load_n(&g_homebrew_on[HOMEBREW_FREECAM_MAP], __ATOMIC_RELAXED), __ATOMIC_RELEASE);
+    __atomic_store_n(&g_freecam_world_on, __atomic_load_n(&g_homebrew_on[HOMEBREW_FREECAM_WORLD], __ATOMIC_RELAXED), __ATOMIC_RELEASE);
 }
 
 extern void totk_freecam_hook(void);
@@ -215,18 +221,22 @@ __asm__(".text\n.p2align 4\n.globl _totk_freecam_hook\n_totk_freecam_hook:\n"
         "  add sp, sp, #688\n"
         "9:\n  adrp x16, _g_freecam_back@PAGE\n  ldr x16, [x16, _g_freecam_back@PAGEOFF]\n  br x16\n");
 
-/* The veneer at the patch area tail +FREECAM_VENEER: stp x16, x17, [sp, #-16]! / ldr x16, hook / br x16 / (back here)
+/* The veneer (homebrew_veneer): stp x16, x17, [sp, #-16]! / ldr x16, hook / br x16 / (back here)
    ldp x16, x17, [sp], #16 / the replaced adrp x9 / b main+0x62882c / the hook's address. */
 static void freecam_install(Module *m) {
-    const char *e = getenv("TOTK_FREECAM");
-    if (e && !strcmp(e, "0")) { fprintf(stderr, "[freecam] off (TOTK_FREECAM=0)\n"); return; }
-    if (!g_vr_headlook) { fprintf(stderr, "[freecam] not available: it finds the gameplay camera through the head-look hook, which is off (TOTK_VR_HEADLOOK=0 or not 1.4.3's code)\n"); return; }
-    const uint64_t site = 0x628828, back = 0x62882c, page = 0x396f000, data = (m->file_size + 0x3fff) & ~0x3fffULL,
-                   v = ((m->file_size + 15) & ~15ULL) + FREECAM_VENEER, top = (data - 64) & ~15ULL;   /* the VR veneers' */
+    if (homebrew_env_off(HOMEBREW_FREECAM)) { fprintf(stderr, "[freecam] off (TOTK_FREECAM=0)\n"); return; }
+    if (!g_vr_headlook) {
+        fprintf(stderr, "[freecam] not available: it finds the gameplay camera through the head-look hook, which is off (TOTK_VR_HEADLOOK=0 or not 1.4.3's code)\n");
+        homebrew_why[HOMEBREW_FREECAM] = "the head-look hook is off (TOTK_VR_HEADLOOK=0)"; return;
+    }
+    const uint64_t site = 0x628828, back = 0x62882c, page = 0x396f000;
     uint32_t got; memcpy(&got, m->base + site, 4);
-    if (got != 0xf0019a29) { fprintf(stderr, "[freecam] not available: the camera code at main+%#llx is taken (the survey's benchmark camera) or not 1.4.3's (%08x)\n", (unsigned long long)site, got); return; }
-    if (v < m->patch_off || v + 32 > top) { fprintf(stderr, "[freecam] not available: no room in main's patch area tail\n"); return; }
-    for (unsigned i = 0; i < 32; i++) if (m->base[v + i]) { fprintf(stderr, "[freecam] not available: patch area tail at +%#llx in use\n", (unsigned long long)v); return; }
+    if (got != 0xf0019a29) {
+        fprintf(stderr, "[freecam] not available: the camera code at main+%#llx is taken (the survey's benchmark camera) or not 1.4.3's (%08x)\n", (unsigned long long)site, got);
+        homebrew_why[HOMEBREW_FREECAM] = "the camera code is taken (a benchmark session) or not 1.4.3's"; return;
+    }
+    const uint64_t v = homebrew_veneer(m, 32, "free camera");
+    if (!v) { homebrew_why[HOMEBREW_FREECAM] = "no room for its code"; return; }
     uint32_t w[8] = {0xa9bf47f0u /* stp x16, x17, [sp, #-16]! */, 0x580000b0u /* ldr x16, #20 */, 0xd61f0200u /* br x16 */,
                      0xa8c147f0u /* ldp x16, x17, [sp], #16 */, adrp(9, (uintptr_t)m->base + v + 16, (uintptr_t)m->base + page),
                      branch(v + 20, back), 0, 0};
@@ -234,7 +244,7 @@ static void freecam_install(Module *m) {
     memcpy(m->base + v, w, sizeof w);
     g_freecam_back = (uint64_t)(uintptr_t)(m->base + v + 12);
     const uint32_t jump = branch(site, v); memcpy(m->base + site, &jump, 4);
-    freecam_installed = 1;
+    freecam_installed = 1; homebrew_installed(HOMEBREW_FREECAM);
     fprintf(stderr, "[freecam] ready: camera hook at main+%#llx, veneer +%#llx (key 0 or the touchpad click; TOTK_FREECAM=0 turns it off)\n",
             (unsigned long long)site, (unsigned long long)v);
 }
@@ -242,22 +252,22 @@ static void freecam_install(Module *m) {
 /* The minimap follows the free camera (TOTK_FREECAM_MAP=0 leaves it on Link). main+0x91a954 is where the map asks where the
    player is (out: x0, a world x, y, z): the minimap's HUD (main+0x919e98) centres on its x and -z every frame, the minimap's
    icons are kept within its circle around that point, and the map screen opens there. A veneer at its entry answers with
-   the free camera's eye while it flies (g_freecam_flying, g_freecam_where; written by the camera hook each frame) and else
+   the free camera's eye while it flies with this switch on (g_freecam_map_on, g_freecam_where; written by the camera hook each frame) and else
    runs the function as it is. Found 2026-12-05 with a store watchpoint on the minimap's centre (the map's +0x1008 points
    at it; written at main+0x919eb4 from that call). */
-enum { FREECAM_MAP_VENEER = 752 };   /* after the Korok map's veneers (+656..+752) */
 static void freecam_map_install(Module *m) {
-    const char *e = getenv("TOTK_FREECAM_MAP");
-    if (!freecam_installed) return;
-    if (e && !strcmp(e, "0")) { fprintf(stderr, "[freecam] the minimap stays on Link (TOTK_FREECAM_MAP=0)\n"); return; }
-    const uint64_t site = 0x91a954, back = 0x91a958, data = (m->file_size + 0x3fff) & ~0x3fffULL,
-                   v = ((m->file_size + 15) & ~15ULL) + FREECAM_MAP_VENEER, top = (data - 64) & ~15ULL;
+    if (!freecam_installed) { homebrew_why[HOMEBREW_FREECAM_MAP] = "needs the free camera"; return; }
+    if (homebrew_env_off(HOMEBREW_FREECAM_MAP)) { fprintf(stderr, "[freecam] the minimap stays on Link (TOTK_FREECAM_MAP=0)\n"); return; }
+    const uint64_t site = 0x91a954, back = 0x91a958;
     uint32_t got; memcpy(&got, m->base + site, 4);
-    if (got != 0x6db82beb) { fprintf(stderr, "[freecam] the minimap stays on Link: main+%#llx is %08x, not 1.4.3's\n", (unsigned long long)site, got); return; }
-    if (v < m->patch_off || v + 72 > top) { fprintf(stderr, "[freecam] the minimap stays on Link: no room in main's patch area tail\n"); return; }
-    for (unsigned i = 0; i < 72; i++) if (m->base[v + i]) { fprintf(stderr, "[freecam] the minimap stays on Link: patch area tail at +%#llx in use\n", (unsigned long long)v); return; }
+    if (got != 0x6db82beb) {
+        fprintf(stderr, "[freecam] the minimap stays on Link: main+%#llx is %08x, not 1.4.3's\n", (unsigned long long)site, got);
+        homebrew_why[HOMEBREW_FREECAM_MAP] = "the game's code is not 1.4.3's"; return;
+    }
+    const uint64_t v = homebrew_veneer(m, 72, "the free camera's minimap");
+    if (!v) { homebrew_why[HOMEBREW_FREECAM_MAP] = "no room for its code"; return; }
     uint32_t w[18] = {
-        0x58000000u | (14u << 5) | 16,   /* ldr x16, flying (word 14) */
+        0x58000000u | (14u << 5) | 16,   /* ldr x16, map_on (word 14) */
         0xb9400211u,                     /* ldr w17, [x16] */
         0x34000000u | (9u << 5) | 17,    /* cbz w17, the function (word 11) */
         0x58000000u | (13u << 5) | 16,   /* ldr x16, where (word 16) */
@@ -268,10 +278,11 @@ static void freecam_map_install(Module *m) {
         0x6db82beb,                      /* the function: stp d11, d10, [sp, #-0x80]! (replaced) */
         branch(v + 48, back), 0,         /* b on; pad */
         0, 0, 0, 0};                     /* the two addresses */
-    const uint64_t flying = (uint64_t)(uintptr_t)&g_freecam_flying, where = (uint64_t)(uintptr_t)g_freecam_where;
+    const uint64_t flying = (uint64_t)(uintptr_t)&g_freecam_map_on, where = (uint64_t)(uintptr_t)g_freecam_where;
     memcpy(&w[14], &flying, 8); memcpy(&w[16], &where, 8);
     memcpy(m->base + v, w, sizeof w);
     const uint32_t jump = branch(site, v); memcpy(m->base + site, &jump, 4);
+    homebrew_installed(HOMEBREW_FREECAM_MAP);
     fprintf(stderr, "[freecam] the minimap follows the free camera (main+%#llx, veneer +%#llx; TOTK_FREECAM_MAP=0 keeps it on Link)\n",
             (unsigned long long)site, (unsigned long long)v);
 }
@@ -290,19 +301,19 @@ static void freecam_map_install(Module *m) {
    lets go the world streams in around Link again (about ten seconds; he waits where he stood). Entered with b and left
    with b, so x30 stays the call's; x16 / x17 are free at a call. */
 static uint64_t freecam_world_save[2];
-enum { FREECAM_WORLD_VENEER = 832 };   /* after the minimap's (+752..+824) */
 static void freecam_world_install(Module *m) {
-    const char *e = getenv("TOTK_FREECAM_WORLD");
-    if (!freecam_installed) return;
-    if (e && !strcmp(e, "0")) { fprintf(stderr, "[freecam] the world stays around Link (TOTK_FREECAM_WORLD=0)\n"); return; }
-    const uint64_t site = 0x722324, back = 0x722328, data = (m->file_size + 0x3fff) & ~0x3fffULL,
-                   v = ((m->file_size + 15) & ~15ULL) + FREECAM_WORLD_VENEER, top = (data - 64) & ~15ULL;
+    if (!freecam_installed) { homebrew_why[HOMEBREW_FREECAM_WORLD] = "needs the free camera"; return; }
+    if (homebrew_env_off(HOMEBREW_FREECAM_WORLD)) { fprintf(stderr, "[freecam] the world stays around Link (TOTK_FREECAM_WORLD=0)\n"); return; }
+    const uint64_t site = 0x722324, back = 0x722328;
     uint32_t got; memcpy(&got, m->base + site, 4);
-    if (got != 0xd63f0100u) { fprintf(stderr, "[freecam] the world stays around Link: main+%#llx is %08x, not 1.4.3's\n", (unsigned long long)site, got); return; }
-    if (v < m->patch_off || v + 112 > top) { fprintf(stderr, "[freecam] the world stays around Link: no room in main's patch area tail\n"); return; }
-    for (unsigned i = 0; i < 112; i++) if (m->base[v + i]) { fprintf(stderr, "[freecam] the world stays around Link: patch area tail at +%#llx in use\n", (unsigned long long)v); return; }
+    if (got != 0xd63f0100u) {
+        fprintf(stderr, "[freecam] the world stays around Link: main+%#llx is %08x, not 1.4.3's\n", (unsigned long long)site, got);
+        homebrew_why[HOMEBREW_FREECAM_WORLD] = "the game's code is not 1.4.3's"; return;
+    }
+    const uint64_t v = homebrew_veneer(m, 112, "the free camera's world streaming");
+    if (!v) { homebrew_why[HOMEBREW_FREECAM_WORLD] = "no room for its code"; return; }
     uint32_t w[28] = {
-        0x58000000u | (22u << 5) | 16,                     /* ldr x16, flying (word 22) */
+        0x58000000u | (22u << 5) | 16,                     /* ldr x16, world_on (word 22) */
         0xb9400211u,                                       /* ldr w17, [x16] */
         0x34000000u | (18u << 5) | 17,                     /* cbz w17, plain (word 20) */
         0x58000000u | (21u << 5) | 16,                     /* ldr x16, save (word 24) */
@@ -315,11 +326,12 @@ static void freecam_world_install(Module *m) {
         branch(v + 76, back),
         0xd63f0100u, branch(v + 84, back),                 /* plain: the call; back */
         0, 0, 0, 0, 0, 0};
-    const uint64_t flying = (uint64_t)(uintptr_t)&g_freecam_flying, save = (uint64_t)(uintptr_t)freecam_world_save,
+    const uint64_t flying = (uint64_t)(uintptr_t)&g_freecam_world_on, save = (uint64_t)(uintptr_t)freecam_world_save,
                    where = (uint64_t)(uintptr_t)g_freecam_where;
     memcpy(&w[22], &flying, 8); memcpy(&w[24], &save, 8); memcpy(&w[26], &where, 8);
     memcpy(m->base + v, w, sizeof w);
     const uint32_t jump = branch(site, v); memcpy(m->base + site, &jump, 4);
+    homebrew_installed(HOMEBREW_FREECAM_WORLD);
     fprintf(stderr, "[freecam] the world loads around the free camera while it flies (main+%#llx, veneer +%#llx; TOTK_FREECAM_WORLD=0 keeps it around Link)\n",
             (unsigned long long)site, (unsigned long long)v);
 }

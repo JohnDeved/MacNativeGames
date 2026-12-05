@@ -162,38 +162,9 @@ opens no public listener and sends registration only to the configured server.
 This support is macOS-only; iPhone/iPad keep their existing input paths. Protocol
 and receiver checks: `python -m unittest discover -s tests -p test_dsu.py -v`.
 
-## Free camera (Tears of the Kingdom 1.4.3, Mac)
+## Homebrew mods (this fork)
 
-Key **0** -- or the touchpad click on a DualSense or DualShock 4 -- detaches the camera from Link; press it again, or Plus (Esc on the keyboard, Options on a PlayStation controller), to come back. While it is on, the game sees a controller at rest (Link stands still) and your keys, mouse and controller fly the camera through your own layout:
-
-| Switch button (default keys / PlayStation) | Free camera |
-| --- | --- |
-| Left stick (W A S D) | fly forward / back along the view, sideways |
-| Right stick (mouse in mouse mode, arrow keys) | look around (slower when zoomed in) |
-| X or ZR (Space, right click / Triangle, R2) | rise |
-| L3 or ZL (Control, C, Q / L3, L2) | sink |
-| B held (Shift / Cross) | 5× faster |
-| R held (R / R1) | 5× slower |
-| D-pad up / down (3 / 5) | base speed ×1.5 / ÷1.5 |
-| D-pad left / right (2 / 4) | zoom out / in |
-| A (E, Return / Circle) | the game's field of view and base speed again |
-
-`freecam-key.txt` next to `controls.txt` names another key with a name from `keyboard.txt`'s list (`f6`, `grave`, `mouse4` ...); a key your layout gives to a game action does not toggle it. The touchpad toggles it only while it drives no Switch button and is not the settings button. The free camera starts where the game's camera is and does not collide with walls. The minimap follows it while it flies (`TOTK_FREECAM_MAP=0` keeps the minimap on Link). While it flies the world streams in around the camera instead of Link, so far from him the scenery and objects load as if he were there (`TOTK_FREECAM_WORLD=0` keeps it around Link); only the game's streaming hears where the camera is -- Link stays where he stood, and nothing that reacts to the player (prompts, areas, enemies) sees it. After it lets go the world streams in around Link again, which takes a few seconds. The HUD stays; the game's own HUD mode "Pro" hides most of it. `TOTK_FREECAM=0` leaves it out. It uses the game's look-at camera update, the same place as the benchmark camera of survey sessions, which takes precedence there.
-
-## Shield surfing on a cart (Tears of the Kingdom 1.4.3, Mac)
-
-A shield fused with something the game itself treats as slippery for shield surfing -- a Zonai Cart, Sled or Homing Cart, a mine cart, an ice block or the ice plate frozen water makes, Icy Meat, Icy Prime Meat, a frozen fish or Frozen Crab -- takes no durability from surfing, on any ground. (Icy Gourmet Meat, the frozen bird meats and Frozen River Snail are not slippery in the game and wear as usual.) Anything else (a plain shield, other fuses) wears as in the game, and blocking still costs durability. `TOTK_CART_SURF=0` turns it off.
-
-## Every Korok on the map (Tears of the Kingdom 1.4.3, Mac)
-
-The map shows every hidden Korok and every Korok pair you carry to a friend, not only the ones you found; zoomed in, as the game's own Korok icons. The minimap shows the ones within its circle too. With the layout mod below, the found ones carry the check mark a cleared cave has, so the plain icons are the ones still missing:
-
-```sh
-python3.14 games/totk/scripts/make_korok_map_icons.py "$HOME/Library/Application Support/MacNativeGames/TOTK/mods/v143" \
-  --app "/Applications/Tears of the Kingdom.app"
-```
-
-It edits the Korok icon in the mod folder's own copy of the common layout archive (or the game's), from your own game files, and writes the manifest again; other mods in the folder stay as they are. Without it every Korok shows the plain icon. `TOTK_KOROK_MAP=0` turns the map change off, `TOTK_KOROK_MINIMAP=0` only the minimap's.
+The free camera, shield surfing on carts without wear and every Korok on the map, with their switches on the settings panel's Homebrew page: [homebrew-mods.md](homebrew-mods.md).
 
 ## Screenshots
 
