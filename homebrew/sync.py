@@ -130,7 +130,7 @@ def main():
     new = int(git('rev-list', '--count', 'HEAD..origin/main'))
     if not new and not a.force:
         stop('up to date with upstream: nothing to do (--force runs the checks anyway)', 0)
-    say(f'{new} upstream commits; merging them on {BRANCH}')
+    say(f'{new} upstream commits; merging them on {BRANCH}' if new else f'nothing new upstream (--force): checking main as it is on {BRANCH}')
     git('checkout', '-q', '-B', BRANCH, 'main')
     merge = subprocess.run(['git', '-C', str(REPO), 'merge', '--no-edit', 'origin/main'], capture_output=True, text=True)
     if merge.returncode:
