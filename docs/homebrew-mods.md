@@ -1,11 +1,13 @@
 # Homebrew mods (this fork; Tears of the Kingdom 1.4.3, Mac)
 
 This fork adds a few mods of its own to the runtime: a **free camera** (whose minimap follows it and around which the
-world loads), **no shield wear while surfing on a cart**, and **every Korok on the map**, the found ones checked, on the
-minimap too. Each has a switch on the settings panel's **Homebrew** page (key **1**, the tab after Ocarina; L1 / R1 with
-a controller). A switch is in force at once and kept for the next start (`homebrew-mods.txt` next to `controls.txt`: the
-mods switched off, joined by `+`, or `none`). A mod that is not in the session shows why instead of a switch. The
-environment variables below leave a mod out of a session altogether.
+world loads), **no shield wear while surfing on a cart**, **every Korok on the map**, the found ones checked, on the
+minimap too, and **PlayStation button prompts as a button icon mod draws them**. Each has a switch on the settings
+panel's **Homebrew** page (key **1**, the tab after Ocarina; L1 / R1 with a controller), in sections (Free camera,
+Koroks, Shield surfing, Button prompts); a sub-setting (↳) follows its parent and greys out while the parent is off. A
+switch is in force at once and kept for the next start (`homebrew-mods.txt` next to `controls.txt`: the mods switched
+off, joined by `+`, or `none`). A mod that is not in the session shows why instead of a switch. The environment
+variables below leave a mod out of a session altogether.
 
 | Mod | Switch | Leave it out |
 | --- | --- | --- |
@@ -14,7 +16,8 @@ environment variables below leave a mod out of a session altogether.
 | World loads around the free camera | `freecam_world` | `TOTK_FREECAM_WORLD=0` |
 | No shield wear surfing on carts, sleds, ice | `cart_surf` | `TOTK_CART_SURF=0` |
 | Every Korok on the map (found ones checked) | `korok_map` | `TOTK_KOROK_MAP=0` |
-| Koroks on the minimap | `korok_minimap` | `TOTK_KOROK_MINIMAP=0` |
+| ↳ On the minimap too | `korok_minimap` | `TOTK_KOROK_MINIMAP=0` |
+| PlayStation buttons as the icon mod draws them | `ps_prompts` | `TOTK_PS_PROMPTS=0` |
 
 ## Free camera
 
@@ -49,6 +52,10 @@ python3.14 games/totk/scripts/make_korok_map_icons.py "$HOME/Library/Application
 
 It edits the Korok icon in the mod folder's own copy of the common layout archive (or the game's), from your own game files, and writes the manifest again; other mods in the folder stay as they are. Without it every Korok shows the plain icon. Switched off, the map shows the Koroks you found, as the game does.
 
+## PlayStation buttons as the icon mod draws them
+
+Upstream's live button prompts (Settings › Input › Button prompts, Auto by default) redraw every button glyph with a generic keycap of their own: a white pill the size of the original glyph's box with a bold label in it. Over a button icon mod's PlayStation artwork that shows squashed ovals and a stick's tilt as "R3". With this switch on, wherever the live prompts would draw a PlayStation button that the glyph already shows -- the default controller layout -- the icon mod's own glyph stays; keyboard keys still change live, and a remapped controller button is drawn in the mod's proportions (a round disc, thin ✕ ○ □ △, rounded L1 / R1). It needs a button icon mod in the mods folder (its `Font/Font.Nin_NX_NVN.bfarc.zs`); without one the row says so and the live prompts draw their own.
+
 ## How the fork is laid out
 
 Everything of the mods is in files of their own, so a merge of upstream rarely meets them:
@@ -59,11 +66,12 @@ Everything of the mods is in files of their own, so a merge of upstream rarely m
 | `games/totk/runtime/homebrew_mods.h` | the switches and their file, the veneer space, cart surfing, the Korok map, `homebrew_install` |
 | `games/totk/runtime/freecam.h` | the free camera, its minimap and world streaming |
 | `games/totk/runtime/homebrew_input.h` | the free camera's key and controller hand-off; defaults for the builds without the mods |
-| `games/totk/runtime/homebrew_settings.h` | the Homebrew page's rows |
+| `games/totk/runtime/homebrew_settings.h` | the Homebrew page's sections and rows |
+| `games/totk/runtime/homebrew_prompts.h` | PlayStation prompts as the icon mod draws them |
 | `games/totk/scripts/make_korok_map_icons.py` | the Korok icon's check mark (the layout mod) |
 | `homebrew/` | the checks, the benchmark and the upstream sync (below) |
 
-Upstream's files only carry the lines that call into them, each marked `homebrew`: two in `game_patches_v143.c` (the include and `homebrew_install`), five in `input.c`, four in `gamepad_game.h`, three each in `shared/runtime/gamepad.m` and `gamepad_core.h` (the touchpad click), the page in `shared/runtime/settings_panel.h` (two changed lines: the page list and its names, and three small blocks) and three blocks in `settings_game.h`.
+Upstream's files only carry the lines that call into them, each marked `homebrew`: two in `game_patches_v143.c` (the include and `homebrew_install`), two in `input_prompts.m`, five in `input.c`, six in `gamepad_game.h` (the include, the analog triggers, the touchpad click), three each in `shared/runtime/gamepad.m` and `gamepad_core.h` (the touchpad click), the page in `shared/runtime/settings_panel.h` (two changed lines: the page list and its names, and three small blocks) and three blocks in `settings_game.h`.
 
 The veneers live in main's patch-area tail, which upstream shares and keeps a table of (`text_padding_v143.h`: main's stubs from the bottom, its veneer block and VR's at the top). `homebrew_veneer` takes space from the middle of what lies between, and the mods install after main's own patches; a veneer whose space is taken turns its mod off with a message instead of stopping the game.
 

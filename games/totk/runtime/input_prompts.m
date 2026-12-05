@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <string.h>
 #include <stdatomic.h>
+#include "homebrew_prompts.h"   /* this fork's homebrew mods: PlayStation prompts as the button icon mod draws them */
 
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -137,6 +138,7 @@ int runtime_prompt_draw(const PromptBindings *b, unsigned cp, uint8_t *pixels,
                         unsigned width, unsigned height, size_t stride) {
     PromptIcon icon;
     if (!pixels || !width || !height || stride < width || !prompt_resolve(b, cp, &icon)) return 0;
+    { const int hb = homebrew_prompt_draw(b, cp, &icon, pixels, width, height, stride); if (hb >= 0) return hb; }   /* homebrew_prompts.h */
     @autoreleasepool {
         CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
         CGContextRef ctx = CGBitmapContextCreate(pixels, width, height, 8, stride, gray, (CGBitmapInfo)kCGImageAlphaNone);

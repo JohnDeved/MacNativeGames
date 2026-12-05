@@ -17,11 +17,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from session import Session, game_running
+from session import DATA, Session, game_running
 
 REPO = Path(__file__).resolve().parents[1]
-MODS = ['freecam', 'freecam_map', 'freecam_world', 'cart_surf', 'korok_map', 'korok_minimap']
-STARTUP = {   # the line each mod prints when it is in the session (homebrew_mods.h, freecam.h)
+MODS = ['freecam', 'freecam_map', 'freecam_world', 'cart_surf', 'korok_map', 'korok_minimap', 'ps_prompts']
+STARTUP = {   # the line each code patch prints when it is in the session (homebrew_mods.h, freecam.h); also the probe's
     'freecam': r'\[freecam\] ready: camera hook',
     'freecam_map': r'\[freecam\] the minimap follows the free camera',
     'freecam_world': r'\[freecam\] the world loads around the free camera',
@@ -29,6 +29,7 @@ STARTUP = {   # the line each mod prints when it is in the session (homebrew_mod
     'korok_map': r'1\.4\.3 Korok map: every Korok on the map',
     'korok_minimap': r'1\.4\.3 Korok map: on the minimap too',
 }
+PS_PROMPTS = r"\[homebrew\] PlayStation prompts: the icon mod's own buttons"
 FAILURE = r'(?m)^\[totk\] FAIL|fatal error|Assertion failed|\[homebrew\] .*: (no room|patch area tail at)'
 
 
@@ -68,10 +69,16 @@ def run(app, out, off=()):
         s.close()
         time.sleep(2)
     log = s.text()
-    for mod in MODS:
+    for mod in STARTUP:
         checks[f'{mod} installed'] = bool(re.search(STARTUP[mod], log))
+    # The PlayStation prompts need a button icon mod (a font) in the mods folder; without one they are left out of the count.
+    icon_mod = (DATA / 'mods/v143/Font/Font.Nin_NX_NVN.bfarc.zs').is_file()
+    if icon_mod:
+        checks['ps_prompts installed'] = bool(re.search(PS_PROMPTS, log))
     m = re.search(r'\[homebrew\] (\d+) of (\d+) mods in this session, (\d+) switched on', log)
-    checks['homebrew summary'] = bool(m) and m.group(1) == m.group(2) and int(m.group(3)) == len(MODS) - len(off)
+    expected = [mod for mod in MODS if mod != 'ps_prompts' or icon_mod]
+    checks['homebrew summary'] = bool(m) and int(m.group(1)) == int(m.group(2)) == len(expected) and \
+        int(m.group(3)) == len([mod for mod in expected if mod not in off])
     if 'freecam' in off:
         checks['free camera stays off'] = "switched off on the settings panel's Homebrew page" in log and '[freecam] on at' not in log
     else:

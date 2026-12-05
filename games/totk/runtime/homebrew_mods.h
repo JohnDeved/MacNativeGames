@@ -27,12 +27,15 @@ static void homebrew_install(Module *m) { (void)m; }
 #include <string.h>
 
 /* ---- the switches ---- */
-static const char *const homebrew_key[HOMEBREW_MODS] = {"freecam", "freecam_map", "freecam_world", "cart_surf", "korok_map", "korok_minimap"};
-static const char *const homebrew_env[HOMEBREW_MODS] = {"TOTK_FREECAM", "TOTK_FREECAM_MAP", "TOTK_FREECAM_WORLD", "TOTK_CART_SURF", "TOTK_KOROK_MAP", "TOTK_KOROK_MINIMAP"};
+static const char *const homebrew_key[HOMEBREW_MODS] = {"freecam", "freecam_map", "freecam_world", "cart_surf", "korok_map", "korok_minimap", "ps_prompts"};
+static const char *const homebrew_env[HOMEBREW_MODS] = {"TOTK_FREECAM", "TOTK_FREECAM_MAP", "TOTK_FREECAM_WORLD", "TOTK_CART_SURF", "TOTK_KOROK_MAP", "TOTK_KOROK_MINIMAP", "TOTK_PS_PROMPTS"};
 /* Read by the veneers (their literal points here): 1 the mod's behaviour, 0 the game's own. */
 uint32_t g_homebrew_on[HOMEBREW_MODS];
-static int homebrew_want[HOMEBREW_MODS] = {1, 1, 1, 1, 1, 1};   /* the saved choice, kept for a mod that is not in this session */
-static int homebrew_in[HOMEBREW_MODS];                           /* installed in this session */
+/* The Korok minimap's veneer reads this one: its switch and the Korok map's both on (it is the map's sub-setting). */
+uint32_t g_homebrew_korok_minimap;
+static int homebrew_want[HOMEBREW_MODS];   /* the saved choice (1 unless homebrew-mods.txt names it), kept for a mod not in this session */
+static int homebrew_in[HOMEBREW_MODS];     /* installed in this session */
+static int homebrew_na[HOMEBREW_MODS];     /* not applicable to this player (no button icon mod): left out of the summary's count */
 static const char *homebrew_why[HOMEBREW_MODS];
 
 static void homebrew_load(void) {
@@ -61,9 +64,13 @@ static int homebrew_env_off(int mod) {
     snprintf(why[mod], sizeof why[mod], "%s=0", homebrew_env[mod]); homebrew_why[mod] = why[mod];
     return 1;
 }
+static void homebrew_derive(void) {   /* the words the veneers read that follow from more than one switch */
+    __atomic_store_n(&g_homebrew_korok_minimap, g_homebrew_on[HOMEBREW_KOROK_MAP] && g_homebrew_on[HOMEBREW_KOROK_MINIMAP], __ATOMIC_SEQ_CST);
+}
 static void homebrew_installed(int mod) {
     homebrew_in[mod] = 1; homebrew_why[mod] = NULL;
     __atomic_store_n(&g_homebrew_on[mod], (uint32_t)homebrew_want[mod], __ATOMIC_SEQ_CST);
+    homebrew_derive();
 }
 static void freecam_set(int on);
 int runtime_homebrew_state(int mod) {
@@ -74,6 +81,7 @@ void runtime_homebrew_set(int mod, int on) {
     if (runtime_homebrew_state(mod) < 0) return;
     homebrew_want[mod] = !!on;
     __atomic_store_n(&g_homebrew_on[mod], (uint32_t)!!on, __ATOMIC_SEQ_CST);
+    homebrew_derive();
     if (mod == HOMEBREW_FREECAM && !on) freecam_set(0);   /* switched off while it flies: back to Link */
     homebrew_save();
     fprintf(stderr, "[homebrew] %s %s\n", homebrew_key[mod], on ? "on" : "off");
@@ -257,7 +265,8 @@ static void homebrew_korok_map(Module *m) {
     /* The minimap too. A map's icon kinds are a mask at map +0x1028 (bit 24: the Korok loop, main+0x7338fc); main+0xb9ff88
        gives the minimap 0x3fef7bffe, every kind but bit 24 and a few others, so movk x8, #0xfef7, lsl #16 -> #0xfff7 adds
        the Koroks. Then main+0x20fc720 still lets a Korok through only at the zoom level 0 ([state +8]; the minimap's is
-       1, as the map's first one): a veneer also lets it through when the switch is on and bit 0 of the state's flags
+       1, as the map's first one): a veneer also lets it through when the switch is on (and the Korok map's, whose
+       sub-setting it is: g_homebrew_korok_minimap) and bit 0 of the state's flags
        (+0x51) is set -- the minimap, where the Korok check also keeps the icon within the minimap's circle
        (main+0x20fc85c). The map keeps its own zoom rule; switched off, the minimap's Koroks fail the zoom test as in the
        game (the mask's extra kind then only runs the Korok loop to no icon). */
@@ -279,7 +288,7 @@ static void homebrew_korok_map(Module *m) {
         branch(z + 24, 0x20fc724),          /* fail: no icon */
         branch(z + 28, 0x20fc744),          /* ok: on to the position test */
         0, 0};
-    hb_put_lit(mini, 8, &g_homebrew_on[HOMEBREW_KOROK_MINIMAP]);
+    hb_put_lit(mini, 8, &g_homebrew_korok_minimap);
     memcpy(m->base + z, mini, sizeof mini);
     const uint32_t mask = 0xf2bffee8u, jump = branch(0x20fc720, z);
     memcpy(m->base + 0xb9ff8c, &mask, 4); memcpy(m->base + 0x20fc720, &jump, 4);
@@ -287,9 +296,28 @@ static void homebrew_korok_map(Module *m) {
     fprintf(stderr, "[totk] 1.4.3 Korok map: on the minimap too (main+0xb9ff8c, +0x20fc720; TOTK_KOROK_MINIMAP=0 leaves it out)\n");
 }
 
+/* ---- PlayStation button prompts as the icon mod draws them (HOMEBREW_PS_PROMPTS; homebrew_prompts.h does the work) ----
+   Upstream's live button prompts redraw every button glyph of the icon font with a generic keycap of their own; a
+   player with a button icon mod (its Font/Font.Nin_NX_NVN.bfarc.zs: the font's button glyphs drawn as PlayStation
+   buttons) gets those over the mod's artwork. With this switch the live prompts keep the font's own glyph wherever
+   they would draw a PlayStation button the glyph already shows (the default controller layout), so the mod's icons
+   stay, and still draw keyboard keys and remapped buttons. No code patch: available whenever the mods folder has that font. */
+static void homebrew_ps_prompts(void) {
+    if (homebrew_env_off(HOMEBREW_PS_PROMPTS)) { fprintf(stderr, "[homebrew] PlayStation prompts: off (TOTK_PS_PROMPTS=0)\n"); return; }
+    const char *mods = getenv("TOTK_ROMFS_MODS"); char path[4096];
+    if (!mods || !*mods || !strcmp(mods, "0") || snprintf(path, sizeof path, "%s/Font/Font.Nin_NX_NVN.bfarc.zs", mods) >= (int)sizeof path ||
+        access(path, R_OK) != 0) {
+        homebrew_na[HOMEBREW_PS_PROMPTS] = 1; homebrew_why[HOMEBREW_PS_PROMPTS] = "no button icon mod in the mods folder";
+        fprintf(stderr, "[homebrew] PlayStation prompts: no button icon mod (Font/Font.Nin_NX_NVN.bfarc.zs) in the mods folder; the live prompts draw their own\n");
+        return;
+    }
+    homebrew_installed(HOMEBREW_PS_PROMPTS);
+    fprintf(stderr, "[homebrew] PlayStation prompts: the icon mod's own buttons where the live prompts would draw PlayStation ones (TOTK_PS_PROMPTS=0 leaves it out)\n");
+}
+
 /* After main's own patches (game_patches_v143.c): those stop the game when their space is taken, these only turn off. */
 static void homebrew_install(Module *m) {
-    for (int i = 0; i < HOMEBREW_MODS; i++) homebrew_why[i] = "not 1.4.3 on the Mac";
+    for (int i = 0; i < HOMEBREW_MODS; i++) { homebrew_why[i] = "not 1.4.3 on the Mac"; homebrew_want[i] = 1; }
     if (getenv("TOTK_EXPORT_IOS")) return;   /* the iPhone / iPad export carries no Mac runtime to call */
     homebrew_load();
     freecam_install(m);          /* after the benchmark camera, which takes the same site in survey sessions */
@@ -297,8 +325,9 @@ static void homebrew_install(Module *m) {
     homebrew_korok_map(m);
     freecam_map_install(m);
     freecam_world_install(m);
-    int on = 0, in = 0;
-    for (int i = 0; i < HOMEBREW_MODS; i++) { in += homebrew_in[i]; on += homebrew_in[i] && g_homebrew_on[i]; }
-    fprintf(stderr, "[homebrew] %d of %d mods in this session, %d switched on (settings panel, Homebrew page; homebrew-mods.txt)\n", in, HOMEBREW_MODS, on);
+    homebrew_ps_prompts();
+    int on = 0, in = 0, total = 0;
+    for (int i = 0; i < HOMEBREW_MODS; i++) { total += !homebrew_na[i]; in += homebrew_in[i]; on += homebrew_in[i] && g_homebrew_on[i]; }
+    fprintf(stderr, "[homebrew] %d of %d mods in this session, %d switched on (settings panel, Homebrew page; homebrew-mods.txt)\n", in, total, on);
 }
 #endif
