@@ -1652,6 +1652,7 @@ void runtime_game_patches(Module *m) {
     if (!getenv("TOTK_EXPORT_IOS")) patch_cart_surf(m);   /* its veneer follows the free camera's */
     if (!getenv("TOTK_EXPORT_IOS")) patch_korok_map(m);   /* and this one the cart surfing's */
     if (!getenv("TOTK_EXPORT_IOS")) freecam_map_install(m);   /* the free camera's minimap, after the Korok map's veneers */
+    if (!getenv("TOTK_EXPORT_IOS")) freecam_world_install(m);   /* the world around the free camera, after the minimap's */
 #endif
     patch_lod_distance(m);
     patch_far_distance(m);

@@ -24,7 +24,8 @@
      d-pad left / right (2 / 4)      zoom out / in (field of view)
      A (E, Return)                   the game's field of view and base speed again
      Plus (Esc)                      leave the free camera
-   It is not checked against walls and the world keeps streaming around Link, so far from him the map is coarser. */
+   It is not checked against walls. While it flies the minimap follows it and the world streams in around it (freecam_map_install,
+   freecam_world_install); Link and everything that reacts to the player stay where he is. */
 #pragma once
 #include <TargetConditionals.h>
 #if !TARGET_OS_IPHONE
@@ -272,6 +273,54 @@ static void freecam_map_install(Module *m) {
     memcpy(m->base + v, w, sizeof w);
     const uint32_t jump = branch(site, v); memcpy(m->base + site, &jump, 4);
     fprintf(stderr, "[freecam] the minimap follows the free camera (main+%#llx, veneer +%#llx; TOTK_FREECAM_MAP=0 keeps it on Link)\n",
+            (unsigned long long)site, (unsigned long long)v);
+}
+
+/* The world loads around the free camera (TOTK_FREECAM_WORLD=0 keeps it around Link). Once a frame main+0x7216f0 copies
+   the player's transform out of his actor into a snapshot on its stack (position at sp+0x58) and passes it on: to a list
+   of managers that each keep "where the player is", to its own probes (the ground probe behind the action guide's Glide),
+   and by address to one virtual call, main+0x722324 (blr x8, x1 = the snapshot): the world streaming's centre. Just
+   before it the function takes a stored override instead when that is not NaN (main+0x7287e4: x1 = x22), the game's own
+   way of loading around somewhere else for warps and events. While the free camera flies the call gets the camera's eye:
+   a veneer puts it into the snapshot for that one call and puts Link's position back after it, so nothing else in the
+   game hears of the camera -- not the player-info position, the managers or the probes (which the first try, the whole
+   snapshot, also moved: the action guide showed Glide while Link stood on the ground). Found 2026-12-05 by bisecting the
+   function's uses of the snapshot with the draw count at a place 500 m from Link: 780 draws a frame, 2,040 with this call
+   given the eye (the whole snapshot gave 1,820; its 91 direct loads together and the other call 780). When the camera
+   lets go the world streams in around Link again (about ten seconds; he waits where he stood). Entered with b and left
+   with b, so x30 stays the call's; x16 / x17 are free at a call. */
+static uint64_t freecam_world_save[2];
+enum { FREECAM_WORLD_VENEER = 784 };   /* after the minimap's (+704..+776) */
+static void freecam_world_install(Module *m) {
+    const char *e = getenv("TOTK_FREECAM_WORLD");
+    if (!freecam_installed) return;
+    if (e && !strcmp(e, "0")) { fprintf(stderr, "[freecam] the world stays around Link (TOTK_FREECAM_WORLD=0)\n"); return; }
+    const uint64_t site = 0x722324, back = 0x722328, data = (m->file_size + 0x3fff) & ~0x3fffULL,
+                   v = ((m->file_size + 15) & ~15ULL) + FREECAM_WORLD_VENEER, top = (data - 64) & ~15ULL;
+    uint32_t got; memcpy(&got, m->base + site, 4);
+    if (got != 0xd63f0100u) { fprintf(stderr, "[freecam] the world stays around Link: main+%#llx is %08x, not 1.4.3's\n", (unsigned long long)site, got); return; }
+    if (v < m->patch_off || v + 112 > top) { fprintf(stderr, "[freecam] the world stays around Link: no room in main's patch area tail\n"); return; }
+    for (unsigned i = 0; i < 112; i++) if (m->base[v + i]) { fprintf(stderr, "[freecam] the world stays around Link: patch area tail at +%#llx in use\n", (unsigned long long)v); return; }
+    uint32_t w[28] = {
+        0x58000000u | (22u << 5) | 16,                     /* ldr x16, flying (word 22) */
+        0xb9400211u,                                       /* ldr w17, [x16] */
+        0x34000000u | (18u << 5) | 17,                     /* cbz w17, plain (word 20) */
+        0x58000000u | (21u << 5) | 16,                     /* ldr x16, save (word 24) */
+        0xf9402ff1u, 0xf9000211u, 0xb94063f1u, 0xb9000a11u,   /* Link's x, y, z into save */
+        0x58000000u | (18u << 5) | 16,                     /* ldr x16, where (word 26) */
+        0xf9400211u, 0xf9002ff1u, 0xb9400a11u, 0xb90063f1u,   /* the eye into the snapshot */
+        0xd63f0100u,                                       /* blr x8 (the call) */
+        0x58000000u | (10u << 5) | 16,                     /* ldr x16, save (word 24) */
+        0xf9400211u, 0xf9002ff1u, 0xb9400a11u, 0xb90063f1u,   /* Link's position back */
+        branch(v + 76, back),
+        0xd63f0100u, branch(v + 84, back),                 /* plain: the call; back */
+        0, 0, 0, 0, 0, 0};
+    const uint64_t flying = (uint64_t)(uintptr_t)&g_freecam_flying, save = (uint64_t)(uintptr_t)freecam_world_save,
+                   where = (uint64_t)(uintptr_t)g_freecam_where;
+    memcpy(&w[22], &flying, 8); memcpy(&w[24], &save, 8); memcpy(&w[26], &where, 8);
+    memcpy(m->base + v, w, sizeof w);
+    const uint32_t jump = branch(site, v); memcpy(m->base + site, &jump, 4);
+    fprintf(stderr, "[freecam] the world loads around the free camera while it flies (main+%#llx, veneer +%#llx; TOTK_FREECAM_WORLD=0 keeps it around Link)\n",
             (unsigned long long)site, (unsigned long long)v);
 }
 #endif
