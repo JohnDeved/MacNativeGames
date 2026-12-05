@@ -577,7 +577,7 @@ static void patch_dof(Module *m){
    when it is 0: nothing accumulates and a surf hit takes nothing. Guard damage and other wear are untouched. At the first
    x8 is free (main+0x2b505c sets it again); at the second w8 holds the request byte, so x10 is kept on the stack. The flags
    are not touched. The veneers follow the free camera's in the patch area tail. */
-enum { CART_SURF_VENEER = 528, CART_WEAR_VENEER = 560 };   /* after the free camera's veneer (freecam.h, +496..+528) */
+enum { CART_SURF_VENEER = 576, CART_WEAR_VENEER = 608 };   /* after the free camera's veneer (freecam.h, +544..+576) */
 static void patch_cart_surf(Module *m){
 #if TARGET_OS_IPHONE
     (void)m;
@@ -630,7 +630,7 @@ static void patch_cart_surf(Module *m){
    first and last keys outside them, so without the layout mod -1 draws one Korok and 2 the pair, exactly as the game;
    scripts/make_korok_map_icons.py adds the cave icon's check mark at -1 and 2. A failed flag lookup still hides the
    entry. Checked in a test session: missing Koroks in the plain icon, found ones with the check mark. */
-enum { KOROK_MAP_VENEER = 608 };   /* after the cart surfing veneers (+528..+596): 4 + 4 + 3 + 3 + 5 words, 16-byte aligned */
+enum { KOROK_MAP_VENEER = 656 };   /* after the cart surfing veneers (+576..+644): 4 + 4 + 3 + 3 + 5 words, 16-byte aligned */
 static void patch_korok_map(Module *m){
 #if TARGET_OS_IPHONE
     (void)m;
@@ -1647,6 +1647,13 @@ void runtime_game_patches(Module *m) {
     if (!getenv("TOTK_EXPORT_IOS")) vr_headlook_install(m);
 #endif
     patch_bench_cam(m);
+    patch_lod_distance(m);
+    patch_far_distance(m);
+    patch_fov(m);   /* after aspect_install: Vert+ may hold the same load */
+    patch_shadow_res(m);
+    patch_dof(m);
+    /* The free camera, cart surfing and the Korok map last: their veneers follow main's own stubs in the patch area tail
+       and turn themselves off (with a message) when that space is taken, where main's stubs stop the game. */
 #if !TARGET_OS_IPHONE
     if (!getenv("TOTK_EXPORT_IOS")) freecam_install(m);   /* after the benchmark camera, which takes the same site in survey sessions */
     if (!getenv("TOTK_EXPORT_IOS")) patch_cart_surf(m);   /* its veneer follows the free camera's */
@@ -1654,11 +1661,6 @@ void runtime_game_patches(Module *m) {
     if (!getenv("TOTK_EXPORT_IOS")) freecam_map_install(m);   /* the free camera's minimap, after the Korok map's veneers */
     if (!getenv("TOTK_EXPORT_IOS")) freecam_world_install(m);   /* the world around the free camera, after the minimap's */
 #endif
-    patch_lod_distance(m);
-    patch_far_distance(m);
-    patch_fov(m);   /* after aspect_install: Vert+ may hold the same load */
-    patch_shadow_res(m);
-    patch_dof(m);
     const char *enabled = getenv("TOTK_FPS60");
     if (enabled && !strcmp(enabled, "0")) {
         fprintf(stderr, "[totk] 1.4.3 shipping frame controller (TOTK_FPS60=0)\n");

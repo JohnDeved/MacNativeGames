@@ -7,7 +7,7 @@
    floats +0x44) and up (floats +0x50) into the camera in x20 and then builds the view matrix from d1,d2,d0 / d3,d4,d5 /
    s7,s16,s17; the controller in x19 keeps the vertical FOV in radians at +0x13c, which main+0x628c3c copies to the
    projection (game_patches_v143.c, the benchmark camera, the point UltraCam's camera controller hooks too). The adrp at
-   main+0x628828 branches to a veneer in the rewriter's patch area tail (after main's own stubs, +496) that saves x16 / x17
+   main+0x628828 branches to a veneer in the rewriter's patch area tail (after main's own stubs, +544) that saves x16 / x17
    and jumps to totk_freecam_hook here. While the free camera is engaged that saves every register and calls
    totk_freecam_camera on the game's own thread with the saved vector registers, which it changes: the game builds the
    matrix from the free camera's eye, target and up, and its controller and camera keep their own state, so the view is
@@ -38,7 +38,7 @@
 #include <string.h>
 #include <time.h>
 
-enum { FREECAM_VENEER = 496 };   /* after the DOF stubs (+448..+496) in the patch area tail */
+enum { FREECAM_VENEER = 544 };   /* after the sun's shadow stub (+496..+532, patch_shadow_res) in the patch area tail */
 enum { FC_A = 1 << 0, FC_B = 1 << 1, FC_X = 1 << 2, FC_LSTICK = 1 << 4, FC_R = 1 << 7, FC_ZL = 1 << 8, FC_ZR = 1 << 9,
        FC_PLUS = 1 << 10, FC_DLEFT = 1 << 12, FC_DUP = 1 << 13, FC_DRIGHT = 1 << 14, FC_DDOWN = 1 << 15 };
 
@@ -245,7 +245,7 @@ static void freecam_install(Module *m) {
    the free camera's eye while it flies (g_freecam_flying, g_freecam_where; written by the camera hook each frame) and else
    runs the function as it is. Found 2026-12-05 with a store watchpoint on the minimap's centre (the map's +0x1008 points
    at it; written at main+0x919eb4 from that call). */
-enum { FREECAM_MAP_VENEER = 704 };   /* after the Korok map's veneers (+608..+704) */
+enum { FREECAM_MAP_VENEER = 752 };   /* after the Korok map's veneers (+656..+752) */
 static void freecam_map_install(Module *m) {
     const char *e = getenv("TOTK_FREECAM_MAP");
     if (!freecam_installed) return;
@@ -290,7 +290,7 @@ static void freecam_map_install(Module *m) {
    lets go the world streams in around Link again (about ten seconds; he waits where he stood). Entered with b and left
    with b, so x30 stays the call's; x16 / x17 are free at a call. */
 static uint64_t freecam_world_save[2];
-enum { FREECAM_WORLD_VENEER = 784 };   /* after the minimap's (+704..+776) */
+enum { FREECAM_WORLD_VENEER = 832 };   /* after the minimap's (+752..+824) */
 static void freecam_world_install(Module *m) {
     const char *e = getenv("TOTK_FREECAM_WORLD");
     if (!freecam_installed) return;
