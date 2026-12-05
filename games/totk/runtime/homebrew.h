@@ -23,3 +23,6 @@ const char *runtime_homebrew_note(int mod);
 int runtime_freecam_on(void);
 void runtime_freecam_toggle(void);
 void runtime_freecam_input(int32_t lx, int32_t ly, int32_t rx, int32_t ry, uint64_t buttons);
+/* A controller's analog triggers, 0..1, on every poll (gamepad_game.h's pad hook): how far they are pressed sets how fast
+   the free camera's speed changes. controller tells several controllers apart. */
+void runtime_freecam_triggers(const void *controller, float left, float right);

@@ -10,6 +10,7 @@
 __attribute__((weak)) int runtime_freecam_on(void){return 0;}
 __attribute__((weak)) void runtime_freecam_toggle(void){}
 __attribute__((weak)) void runtime_freecam_input(int32_t lx,int32_t ly,int32_t rx,int32_t ry,uint64_t buttons){(void)lx;(void)ly;(void)rx;(void)ry;(void)buttons;}
+__attribute__((weak)) void runtime_freecam_triggers(const void *controller,float left,float right){(void)controller;(void)left;(void)right;}
 __attribute__((weak)) int runtime_homebrew_state(int mod){(void)mod;return -1;}
 __attribute__((weak)) void runtime_homebrew_set(int mod,int on){(void)mod;(void)on;}
 __attribute__((weak)) const char *runtime_homebrew_note(int mod){(void)mod;return "not in this game version";}

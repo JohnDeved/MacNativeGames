@@ -24,11 +24,11 @@ Key **0** -- or the touchpad click on a DualSense or DualShock 4 -- detaches the
 | --- | --- |
 | Left stick (W A S D) | fly forward / back along the view, sideways |
 | Right stick (mouse in mouse mode, arrow keys) | look around (slower when zoomed in) |
-| X or ZR (Space, right click / Triangle, R2) | rise |
-| L3 or ZL (Control, C, Q / L3, L2) | sink |
-| B held (Shift / Cross) | 5× faster |
-| R held (R / R1) | 5× slower |
+| R or X (R, Space / R1, Triangle) | rise |
+| L or L3 (F, Control, C / L1, L3) | sink |
+| ZR / ZL (R2 / L2; Option or right click / Q) | fine speed: an analog trigger changes it as fast as you press it in (lightly: slowly; all the way: ×4 a second); a key or a digital trigger +10 % / −10 % a press, held it keeps changing (×1.6 a second) |
 | D-pad up / down (3 / 5) | base speed ×1.5 / ÷1.5 |
+| B held (Shift / Cross) | 5× faster |
 | D-pad left / right (2 / 4) | zoom out / in |
 | A (E, Return / Circle) | the game's field of view and base speed again |
 

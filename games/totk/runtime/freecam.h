@@ -19,12 +19,16 @@
    and the controllers drive the camera through the player's own layout, as the Switch buttons they map to:
      left stick (W A S D)            fly forward / back along the view, sideways
      right stick (mouse, arrows)     look around (slower when zoomed in)
-     X or ZR (Space, right click)    rise           L3 or ZL (Control, C, Q)   sink
-     B held (Shift)                  5x faster      R held (R)                 5x slower
+     R or X (R, Space)               rise           L or L3 (F, Control, C)    sink
+     ZR / ZL (R2 / L2; Option, right click / Q)   fine speed: an analog trigger changes it as fast as it is pressed in
+                                     (lightly: slowly; all the way: x4 a second); a digital one (keys, Switch pads) +10 % / -10 %
+                                     a press, held it keeps going (x1.6 a second)
      d-pad up / down (3 / 5)         base speed x1.5 / /1.5
+     B held (Shift)                  5x faster
      d-pad left / right (2 / 4)      zoom out / in (field of view)
      A (E, Return)                   the game's field of view and base speed again
      Plus (Esc)                      leave the free camera
+   (user 2026-12-05: the shoulder buttons rise and sink, the triggers fine-tune the speed.)
    It is not checked against walls. While it flies the minimap follows it and the world streams in around it (freecam_map_install,
    freecam_world_install, each with its own switch on the Homebrew page); Link and everything that reacts to the player
    stay where he is. */
@@ -40,7 +44,7 @@
 #include <string.h>
 #include <time.h>
 
-enum { FC_A = 1 << 0, FC_B = 1 << 1, FC_X = 1 << 2, FC_LSTICK = 1 << 4, FC_R = 1 << 7, FC_ZL = 1 << 8, FC_ZR = 1 << 9,
+enum { FC_A = 1 << 0, FC_B = 1 << 1, FC_X = 1 << 2, FC_LSTICK = 1 << 4, FC_L = 1 << 6, FC_R = 1 << 7, FC_ZL = 1 << 8, FC_ZR = 1 << 9,
        FC_PLUS = 1 << 10, FC_DLEFT = 1 << 12, FC_DUP = 1 << 13, FC_DRIGHT = 1 << 14, FC_DDOWN = 1 << 15 };
 
 /* Read by totk_freecam_hook: the veneer's return (its ldp x16, x17) and whether the camera needs the C side at all. */
@@ -55,6 +59,9 @@ static _Atomic int freecam_want;
 /* The controller as the game would have read it, while the free camera has it (pad_states, the game's input read). */
 static _Atomic int32_t freecam_lx, freecam_ly, freecam_rx, freecam_ry;
 static _Atomic uint64_t freecam_held, freecam_pressed, freecam_input_at;
+/* The analog triggers (runtime_freecam_triggers): float bits, and when they were last read. */
+static _Atomic uint32_t freecam_trig_l, freecam_trig_r;
+static _Atomic uint64_t freecam_trig_at;
 
 static uint64_t freecam_now(void) {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
@@ -67,9 +74,19 @@ static void freecam_set(int on) {
     if (on) __atomic_store_n(&g_freecam_engaged, 1, __ATOMIC_SEQ_CST);   /* off: the camera side lets go (it restores the FOV first) */
 }
 void runtime_freecam_toggle(void) { freecam_set(!atomic_load(&freecam_want)); }
+/* The controller pressing a trigger keeps the say over the others (an idle second controller reads 0 on the same poll). */
+void runtime_freecam_triggers(const void *controller, float left, float right) {
+    static const void *owner; static uint64_t owner_at;
+    const uint64_t now = freecam_now();
+    if (!(left > 0.02f || right > 0.02f || controller == owner || now - owner_at > 100000000ull)) return;
+    owner = controller; owner_at = now;
+    uint32_t l, r; memcpy(&l, &left, 4); memcpy(&r, &right, 4);
+    atomic_store(&freecam_trig_l, l); atomic_store(&freecam_trig_r, r); atomic_store(&freecam_trig_at, now);
+}
 void runtime_freecam_input(int32_t lx, int32_t ly, int32_t rx, int32_t ry, uint64_t buttons) {
     atomic_store(&freecam_lx, lx); atomic_store(&freecam_ly, ly); atomic_store(&freecam_rx, rx); atomic_store(&freecam_ry, ry);
-    atomic_store(&freecam_held, buttons); atomic_fetch_or(&freecam_pressed, buttons);
+    /* pressed: the buttons that went down since the camera last looked (a press steps the speed once, not once a frame) */
+    const uint64_t before = atomic_exchange(&freecam_held, buttons); atomic_fetch_or(&freecam_pressed, buttons & ~before);
     atomic_store(&freecam_input_at, freecam_now());
 }
 
@@ -80,6 +97,8 @@ static struct {
     float fov, game_fov, written_fov;
     uint64_t last, restore_until, since;
     unsigned calls, reported;
+    double fine_held;   /* seconds a digital trigger has been held (fine speed) */
+    int analog;         /* an analog trigger changed the speed (logged when it lets go) */
 } fc = {.speed = 12};
 
 static double fc_axis(int32_t v) {   /* -1..1 with a small dead zone */
@@ -109,7 +128,7 @@ static void freecam_camera_locked(uint64_t controller, uint64_t camera, uint8_t 
             fc.active = 0; fc.restoring = 1; fc.restore_until = now + 500000000ull;
             __atomic_store_n(&g_freecam_flying, 0, __ATOMIC_SEQ_CST);   /* the map follows Link again */
             __atomic_store_n(&g_freecam_map_on, 0, __ATOMIC_SEQ_CST); __atomic_store_n(&g_freecam_world_on, 0, __ATOMIC_SEQ_CST);
-            fprintf(stderr, "[freecam] off\n");
+            fprintf(stderr, "[freecam] off at %.1f %.1f %.1f\n", fc.pos[0], fc.pos[1], fc.pos[2]);
         }
         /* The game's field of view back where it still holds the free camera's (a controller that does not set it every
            frame); for half a second, so every camera this hook drove gets it. */
@@ -133,7 +152,7 @@ static void freecam_camera_locked(uint64_t controller, uint64_t camera, uint8_t 
         if (!(fc.restoring && f_now == fc.written_fov)) fc.game_fov = f_now;   /* back on before the restore: the game's from before */
         if (!(fc.game_fov > 0.05f && fc.game_fov < 3.0f)) fc.game_fov = 0.872665f;   /* 50 degrees */
         fc.fov = fc.game_fov; fc.restoring = 0;
-        fc.last = fc.since = now; fc.calls = fc.reported = 0;
+        fc.last = fc.since = now; fc.calls = fc.reported = 0; fc.fine_held = 0;
         atomic_store(&freecam_pressed, 0);
         fc.active = 1;
         fprintf(stderr, "[freecam] on at %.1f %.1f %.1f, heading %.0f, pitch %.0f degrees, FOV %.1f degrees, base speed %.1f m/s\n",
@@ -156,6 +175,31 @@ static void freecam_camera_locked(uint64_t controller, uint64_t camera, uint8_t 
     if (pressed & FC_PLUS) { atomic_store(&freecam_want, 0); fprintf(stderr, "[freecam] Plus: leaving\n"); }
     if (pressed & FC_DUP) { fc.speed = fmin(fc.speed * 1.5, 600); fprintf(stderr, "[freecam] base speed %.1f m/s\n", fc.speed); }
     if (pressed & FC_DDOWN) { fc.speed = fmax(fc.speed / 1.5, 0.25); fprintf(stderr, "[freecam] base speed %.1f m/s\n", fc.speed); }
+    /* The triggers fine-tune it. Analog ones (a DualSense's, an Xbox controller's): the speed changes as fast as they are
+       pressed in, squared so a light touch is fine -- a quarter in x1.09 a second, half x1.41, all the way x4. Digital ones
+       (the keys, Switch-style pads): a press 10 % up (ZR) or down (ZL); held past a quarter second it keeps going smoothly,
+       x1.6 a second, so a long hold dials in any speed and a tap nudges it. */
+    float tl, tr; { uint32_t l = atomic_load(&freecam_trig_l), r = atomic_load(&freecam_trig_r); memcpy(&tl, &l, 4); memcpy(&tr, &r, 4); }
+    const int analog = now - atomic_load(&freecam_trig_at) < 250000000ull && (tl > 0.05f || tr > 0.05f);
+    if (analog) {
+        const double v = (tr > 0.05f ? tr : 0) - (tl > 0.05f ? tl : 0);
+        fc.speed = fmax(0.25, fmin(600, fc.speed * exp((v < 0 ? -1 : 1) * v * v * 1.3863 * dt)));
+        fc.analog = 1; fc.fine_held = 0;
+    } else if (fc.analog) {
+        fc.analog = 0; fprintf(stderr, "[freecam] base speed %.1f m/s\n", fc.speed);
+    }
+    const int fine = analog ? 0 : ((held & FC_ZR) ? 1 : 0) - ((held & FC_ZL) ? 1 : 0);
+    if (!analog && (pressed & (FC_ZR | FC_ZL))) {
+        fc.speed = fmax(0.25, fmin(600, fc.speed * ((pressed & FC_ZR) ? 1.1 : 1 / 1.1)));
+        fprintf(stderr, "[freecam] base speed %.1f m/s\n", fc.speed);
+    }
+    if (fine) {
+        fc.fine_held += dt;
+        if (fc.fine_held > 0.25) fc.speed = fmax(0.25, fmin(600, fc.speed * exp(fine * 0.47 * dt)));
+    } else if (fc.fine_held > 0) {
+        if (fc.fine_held > 0.25) fprintf(stderr, "[freecam] base speed %.1f m/s\n", fc.speed);
+        fc.fine_held = 0;
+    }
     if (pressed & FC_A) { fc.fov = fc.game_fov; fc.speed = 12; fprintf(stderr, "[freecam] the game's FOV, base speed 12 m/s\n"); }
     const float zoom = (float)(((held & FC_DLEFT) ? 1 : 0) - ((held & FC_DRIGHT) ? 1 : 0));
     if (zoom != 0) {
@@ -174,8 +218,8 @@ static void freecam_camera_locked(uint64_t controller, uint64_t camera, uint8_t 
     const double right[3] = {-cos(fc.yaw), 0, sin(fc.yaw)};   /* forward x up: sead's view looks down -z, y up */
 
     /* Fly: along the view, sideways and straight up / down, eased in and out. */
-    const double sp = fc.speed * ((held & FC_B) ? 5 : 1) * ((held & FC_R) ? 0.2 : 1);
-    const double rise = ((held & (FC_X | FC_ZR)) ? 1 : 0) - ((held & (FC_LSTICK | FC_ZL)) ? 1 : 0), glide = 1 - exp(-dt * 8);
+    const double sp = fc.speed * ((held & FC_B) ? 5 : 1);
+    const double rise = ((held & (FC_R | FC_X)) ? 1 : 0) - ((held & (FC_L | FC_LSTICK)) ? 1 : 0), glide = 1 - exp(-dt * 8);
     for (int i = 0; i < 3; i++) {
         const double want = (fwd[i] * ly + right[i] * lx + (i == 1 ? rise : 0)) * sp;
         fc.vel[i] += (want - fc.vel[i]) * glide;

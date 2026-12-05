@@ -77,7 +77,7 @@ def run(app, out, off=()):
     else:
         checks['free camera on'] = '[freecam] on at' in log
         checks['free camera drives the camera'] = 'driving the gameplay camera' in log
-        checks['free camera off'] = bool(re.search(r'(?m)^\[freecam\] off$', log))
+        checks['free camera off'] = bool(re.search(r'(?m)^\[freecam\] off\b', log))
     checks['no failure line'] = not re.search(FAILURE, log)
     checks['screenshots'] = all(p.is_file() and p.stat().st_size > 10000 for p in shots) if shots else False
     result = dict(app=str(app), off=list(off), passed=all(checks.values()), checks=checks, screenshots=[str(p) for p in shots])

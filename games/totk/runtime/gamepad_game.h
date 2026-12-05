@@ -4,6 +4,7 @@
 #ifndef TOTK_GAMEPAD_GAME_H
 #define TOTK_GAMEPAD_GAME_H
 #include "input_prompts.h"
+#include "homebrew.h"   /* this fork's homebrew mods: the free camera's touchpad toggle and analog triggers */
 
 /* Mouse mode (the settings panel, mouse.txt): the mouse turns the camera and aims the gyro; its buttons are physical
    buttons 17-21 (mouse lines in controls.txt). */
@@ -18,6 +19,7 @@ static inline void gamepad_game_mouse_moved(void) { runtime_prompt_note_input(PR
    second pad's resting stick does not keep looking like a fresh movement against the first pad's. type: the player's
    pick (the settings panel), which decides how the face buttons map, so it decides the labels too. */
 static inline void gamepad_game_pad_input(GCController *controller, uint64_t physical, const float axes[4], int type) {
+    runtime_freecam_triggers((__bridge const void *)controller, controller.extendedGamepad.leftTrigger.value, controller.extendedGamepad.rightTrigger.value);   /* homebrew.h */
     typedef struct { uint64_t buttons; float axes[4]; } PromptActivity;
     static NSMapTable<GCController *, NSMutableData *> *promptActivity;
     if (!promptActivity) promptActivity = [NSMapTable weakToStrongObjectsMapTable];
@@ -43,7 +45,6 @@ static inline void gamepad_game_hid_input(uint64_t buttons, const float axes[4])
 static inline void gamepad_game_dsu_input(int active) { if (active) runtime_prompt_note_input(PROMPT_SWITCH); }
 
 /* ---- this fork's homebrew mods (homebrew.h): the touchpad click toggles the free camera ---- */
-#include "homebrew.h"
 #define GAMEPAD_GAME_TOUCHPAD 1
 static inline void gamepad_game_touchpad(void) { runtime_freecam_toggle(); }
 
