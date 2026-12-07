@@ -87,6 +87,7 @@ The veneers live in main's patch-area tail, which upstream shares and keeps a ta
 python3.14 homebrew/sync.py            # merge upstream, build, test, install, push to the fork
 python3.14 homebrew/sync.py --bench    # also benchmark the new build against the installed app (about 25 minutes more)
 python3.14 homebrew/sync.py --no-install   # everything up to the install
+python3.14 homebrew/sync.py --no-upstream  # a homebrew change only: check, install and push main without upstream's new commits
 ```
 
 It merges `origin/main` on a branch of its own, builds, updates a test copy of the app (an APFS clone) and checks the loader's probe, runs `homebrew/check.py` in a session on the test copy (every mod in place, the free camera flying and letting go, screenshots of the HUD, the map's Koroks, a flight and the Homebrew page), optionally benchmarks it (`homebrew/bench.py`: the installed app against the test copy, A B B A, on `homebrew/bench_route.json`), then backs up the app and the game data folder, fast-forwards `main`, updates the installed app, compares its binary with the tested one and pushes `main` to the fork. Any failure stops it before `main` or the app change; a merge conflict lists the files (resolve them on `main`, commit, run it again). Close the game first: the sessions use its game slot.

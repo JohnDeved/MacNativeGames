@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """sync.py: bring this fork up to date with upstream and the installed app with it, the homebrew mods kept.
 
-    python3.14 homebrew/sync.py [--bench] [--full] [--no-install] [--no-push] [--force]
+    python3.14 homebrew/sync.py [--bench] [--full] [--no-install] [--no-push] [--force | --no-upstream]
 
   1. checks: the checkout clean and on main, no game running;
   2. fetches upstream (origin) and merges origin/main into a branch homebrew-sync made from main; a conflict stops
-     here (the merge is undone, main untouched) with the files to resolve;
+     here (the merge is undone, main untouched) with the files to resolve; --no-upstream leaves upstream out (main
+     as it is: a homebrew change installed while upstream's commits wait);
   3. builds the 1.4.3 runtime (make binary-v143, -Werror);
   4. a test copy of the installed app (an APFS clone, --test-app) gets the new runtime (update_runtime.py), and the
      loader probe must show every homebrew mod in place and no failure;
@@ -108,6 +109,8 @@ def main():
     ap.add_argument('--no-install', action='store_true')
     ap.add_argument('--no-push', action='store_true')
     ap.add_argument('--force', action='store_true', help='run the checks and the install even when upstream has nothing new')
+    ap.add_argument('--no-upstream', action='store_true',
+                    help='leave upstream out: check, install and push main as it is (a homebrew change while upstream waits)')
     a = ap.parse_args()
     work = a.work or Path(recorded(a.app, 'MNGWorkFolder', Path.home() / 'Developer/TOTK_build'))
     run = a.runs / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
@@ -127,12 +130,16 @@ def main():
     # 2. upstream merged on a branch of its own
     say('fetching upstream')
     git('fetch', '-q', 'origin')
-    new = int(git('rev-list', '--count', 'HEAD..origin/main'))
-    if not new and not a.force:
+    waiting = int(git('rev-list', '--count', 'HEAD..origin/main'))
+    new = 0 if a.no_upstream else waiting
+    if not new and not a.force and not a.no_upstream:
         stop('up to date with upstream: nothing to do (--force runs the checks anyway)', 0)
-    say(f'{new} upstream commits; merging them on {BRANCH}' if new else f'nothing new upstream (--force): checking main as it is on {BRANCH}')
+    say(f'{new} upstream commits; merging them on {BRANCH}' if new else
+        f'upstream left out (--no-upstream; {waiting} commits wait): checking main as it is on {BRANCH}' if a.no_upstream else
+        f'nothing new upstream (--force): checking main as it is on {BRANCH}')
     git('checkout', '-q', '-B', BRANCH, 'main')
-    merge = subprocess.run(['git', '-C', str(REPO), 'merge', '--no-edit', 'origin/main'], capture_output=True, text=True)
+    merge = subprocess.run(['git', '-C', str(REPO), 'merge', '--no-edit', 'origin/main'], capture_output=True, text=True) \
+        if new else subprocess.CompletedProcess([], 0)
     if merge.returncode:
         files = git('diff', '--name-only', '--diff-filter=U', check_ok=False)
         git('merge', '--abort', check_ok=False); git('checkout', '-q', 'main'); git('branch', '-D', BRANCH, check_ok=False)
