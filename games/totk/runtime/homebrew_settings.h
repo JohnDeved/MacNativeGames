@@ -2,7 +2,8 @@
    controller L1 / R1 to it). Sections, each with its switches; a sub-setting ("↳") follows its parent and greys out
    while the parent is off. Every switch is in force at once and saved for the next start (homebrew-mods.txt next to
    controls.txt); a mod that is not in this session (an environment switch such as TOTK_FREECAM=0, its code not 1.4.3's,
-   no button icon mod) shows why instead of a switch. Read by settings_game.h (Tears of the Kingdom 1.4.3,
+   no button icon mod) shows why instead of a switch. The bow trigger's row greys out while upstream's DualSense bow
+   trigger (Input page) is off. Read by settings_game.h (Tears of the Kingdom 1.4.3,
    SETTINGS_HAS_HOMEBREW) before its settings_rows. */
 #pragma once
 #include "homebrew.h"
@@ -16,6 +17,7 @@ static NSString *homebrew_title(int mod) {
   case HOMEBREW_KOROK_MINIMAP:return settings_text("    ↳ 小地图也显示","    ↳ On the minimap too");
   case HOMEBREW_CART_SURF:return settings_text("矿车、雪橇、冰盾滑不耗耐久","No shield wear surfing on carts, sleds, ice");
   case HOMEBREW_PS_PROMPTS:return settings_text("PlayStation 按键用图标模组的样子","PlayStation buttons as the icon mod draws them");
+  case HOMEBREW_BOW_TRIGGER:return settings_text("拉弓时 R2 阻力逐渐增强（不回弹）","R2's bowstring builds up as Link draws (no kick)");
  }
  return @"?";
 }
@@ -46,5 +48,9 @@ static void homebrew_settings_rows(NSMutableArray<TOTKSettingRow *> *rows) {
  [rows addObject:homebrew_switch(HOMEBREW_CART_SURF,-1)];
  [rows addObject:homebrew_section("按键提示（输入页的「按键提示」为自动或 PlayStation 时）","BUTTON PROMPTS (with Input › Button prompts on Auto or PlayStation)")];
  [rows addObject:homebrew_switch(HOMEBREW_PS_PROMPTS,-1)];
+ [rows addObject:homebrew_section("DualSense（输入页的「DualSense 拉弓扳机」开启时）","DUALSENSE (with Input › DualSense bow trigger (R2) on)")];
+ TOTKSettingRow *bow=homebrew_switch(HOMEBREW_BOW_TRIGGER,-1);
+ if(runtime_homebrew_state(HOMEBREW_BOW_TRIGGER)>=0)bow.enabled=^BOOL{return runtime_triggers_available()&&runtime_triggers_choice()>0;};
+ [rows addObject:bow];
  for(NSUInteger i=first;i<rows.count;i++)rows[i].page=SETTINGS_PAGE_HOMEBREW;
 }

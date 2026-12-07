@@ -27,8 +27,8 @@ static void homebrew_install(Module *m) { (void)m; }
 #include <string.h>
 
 /* ---- the switches ---- */
-static const char *const homebrew_key[HOMEBREW_MODS] = {"freecam", "freecam_map", "freecam_world", "cart_surf", "korok_map", "korok_minimap", "ps_prompts"};
-static const char *const homebrew_env[HOMEBREW_MODS] = {"TOTK_FREECAM", "TOTK_FREECAM_MAP", "TOTK_FREECAM_WORLD", "TOTK_CART_SURF", "TOTK_KOROK_MAP", "TOTK_KOROK_MINIMAP", "TOTK_PS_PROMPTS"};
+static const char *const homebrew_key[HOMEBREW_MODS] = {"freecam", "freecam_map", "freecam_world", "cart_surf", "korok_map", "korok_minimap", "ps_prompts", "bow_trigger"};
+static const char *const homebrew_env[HOMEBREW_MODS] = {"TOTK_FREECAM", "TOTK_FREECAM_MAP", "TOTK_FREECAM_WORLD", "TOTK_CART_SURF", "TOTK_KOROK_MAP", "TOTK_KOROK_MINIMAP", "TOTK_PS_PROMPTS", "TOTK_BOW_TRIGGER"};
 /* Read by the veneers (their literal points here): 1 the mod's behaviour, 0 the game's own. */
 uint32_t g_homebrew_on[HOMEBREW_MODS];
 /* The Korok minimap's veneer reads this one: its switch and the Korok map's both on (it is the map's sub-setting). */
@@ -345,6 +345,16 @@ static void homebrew_ps_prompts(void) {
     fprintf(stderr, "[homebrew] PlayStation prompts: the icon mod's own buttons where the live prompts would draw PlayStation ones (TOTK_PS_PROMPTS=0 leaves it out)\n");
 }
 
+/* ---- the DualSense's bowstring builds up as Link draws (HOMEBREW_BOW_TRIGGER; homebrew_triggers.h does the work) ----
+   Upstream's R2 bowstring (Settings > Input > DualSense bow trigger) switches on at full strength once the game says Link
+   draws, when R2 is already held deep, and shoves the finger back; with this switch it comes in over half a second. No
+   code patch: always available (it does something with a DualSense and upstream's bow trigger on). */
+static void homebrew_bow_trigger(void) {
+    if (homebrew_env_off(HOMEBREW_BOW_TRIGGER)) { fprintf(stderr, "[homebrew] bow trigger: off (TOTK_BOW_TRIGGER=0)\n"); return; }
+    homebrew_installed(HOMEBREW_BOW_TRIGGER);
+    fprintf(stderr, "[homebrew] bow trigger: the DualSense's R2 bowstring builds up as Link draws (TOTK_BOW_TRIGGER=0 leaves it out)\n");
+}
+
 /* After main's own patches (game_patches_v143.c): those stop the game when their space is taken, these only turn off. */
 static void homebrew_install(Module *m) {
     for (int i = 0; i < HOMEBREW_MODS; i++) { homebrew_why[i] = "not 1.4.3 on the Mac"; homebrew_want[i] = 1; }
@@ -356,6 +366,7 @@ static void homebrew_install(Module *m) {
     freecam_map_install(m);
     freecam_world_install(m);
     homebrew_ps_prompts();
+    homebrew_bow_trigger();
     int on = 0, in = 0, total = 0;
     for (int i = 0; i < HOMEBREW_MODS; i++) { total += !homebrew_na[i]; in += homebrew_in[i]; on += homebrew_in[i] && g_homebrew_on[i]; }
     fprintf(stderr, "[homebrew] %d of %d mods in this session, %d switched on (settings panel, Homebrew page; homebrew-mods.txt)\n", in, total, on);

@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from session import DATA, Session, game_running
 
 REPO = Path(__file__).resolve().parents[1]
-MODS = ['freecam', 'freecam_map', 'freecam_world', 'cart_surf', 'korok_map', 'korok_minimap', 'ps_prompts']
+MODS = ['freecam', 'freecam_map', 'freecam_world', 'cart_surf', 'korok_map', 'korok_minimap', 'ps_prompts', 'bow_trigger']
 STARTUP = {   # the line each code patch prints when it is in the session (homebrew_mods.h, freecam.h); also the probe's
     'freecam': r'\[freecam\] ready: camera hook',
     'freecam_map': r'\[freecam\] the minimap follows the free camera',
@@ -28,6 +28,7 @@ STARTUP = {   # the line each code patch prints when it is in the session (homeb
     'cart_surf': r'1\.4\.3 cart surfing: no shield wear',
     'korok_map': r'1\.4\.3 Korok map: every Korok on the map',
     'korok_minimap': r'1\.4\.3 Korok map: on the minimap too',
+    'bow_trigger': r"\[homebrew\] bow trigger: the DualSense's R2 bowstring builds up",
 }
 PS_PROMPTS = r"\[homebrew\] PlayStation prompts: the icon mod's own buttons"
 FAILURE = r'(?m)^\[totk\] FAIL|fatal error|Assertion failed|\[homebrew\] .*: (no room|patch area tail at)'

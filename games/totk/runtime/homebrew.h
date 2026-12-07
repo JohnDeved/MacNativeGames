@@ -6,10 +6,11 @@
 #pragma once
 #include <stdint.h>
 
-/* The mods (homebrew-mods.txt names them by homebrew_key, so the order can change). HOMEBREW_PS_PROMPTS is no code patch:
-   the live button prompts (input_prompts.m) keep the player's button icon mod's own PlayStation glyphs (homebrew_prompts.h). */
+/* The mods (homebrew-mods.txt names them by homebrew_key, so the order can change). HOMEBREW_PS_PROMPTS and
+   HOMEBREW_BOW_TRIGGER are no code patches: the live button prompts (input_prompts.m) keep the player's button icon mod's
+   own PlayStation glyphs (homebrew_prompts.h); the DualSense's bowstring builds up as Link draws (homebrew_triggers.h). */
 enum { HOMEBREW_FREECAM, HOMEBREW_FREECAM_MAP, HOMEBREW_FREECAM_WORLD, HOMEBREW_CART_SURF, HOMEBREW_KOROK_MAP,
-       HOMEBREW_KOROK_MINIMAP, HOMEBREW_PS_PROMPTS, HOMEBREW_MODS };
+       HOMEBREW_KOROK_MINIMAP, HOMEBREW_PS_PROMPTS, HOMEBREW_BOW_TRIGGER, HOMEBREW_MODS };
 
 /* -1: not in this session (runtime_homebrew_note says why), 0 off, 1 on. */
 int runtime_homebrew_state(int mod);

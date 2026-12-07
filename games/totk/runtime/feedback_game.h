@@ -34,6 +34,7 @@ static GCDualSenseGamepad *triggerPad;   /* main queue */
 static int bowState = BOW_UNKNOWN;       /* main queue: the bow thread's last reading */
 static BOOL gameInput = YES, appActive;  /* main queue: the game gets the controllers; the app is in front */
 static BOOL r2Resists;                   /* main queue: what R2 was last set to */
+#include "homebrew_triggers.h"   /* homebrew: R2's bowstring builds up (homebrew_bowstring) */
 static int triggerChoice = -1;   /* main queue: the settings panel's pick, or the file's word once read; -1 not yet */
 static int triggers_wanted(void) {
     const char *e = getenv("TOTK_DUALSENSE_TRIGGERS"), *owner = getenv("TOTK_SLOT_OWNER");
@@ -83,7 +84,7 @@ static void triggers_r2(BOOL force) {
     if (!triggerPad) return;
     BOOL resists = bow_resists(bowState, gameInput, appActive);
     if (resists == r2Resists && !force) return;
-    if (resists) [triggerPad.rightTrigger setModeSlopeFeedbackWithStartPosition:0.05f endPosition:0.95f startStrength:0.2f endStrength:0.8f];
+    if (resists) homebrew_bowstring(triggerPad.rightTrigger, 0.05f, 0.95f, 0.2f, 0.8f);   /* homebrew_triggers.h: the slope, built up */
     else [triggerPad.rightTrigger setModeOff];
     if (resists != r2Resists && getenv("TOTK_TRIGGER_LOG"))
         fprintf(stderr, "[triggers] R2 %s\n", resists ? "bowstring" : !appActive ? "slack: the app is not in front" :
